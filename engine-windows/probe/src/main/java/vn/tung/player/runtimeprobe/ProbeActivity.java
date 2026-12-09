@@ -24,7 +24,6 @@ import java.util.concurrent.TimeUnit;
 public final class ProbeActivity extends Activity {
     private static final int GUEST_LIMIT = 64 * 1024;
     private static final int OUTPUT_LIMIT = 4096;
-    private static final String GUEST_RESULT = "tung-player-box64-smoke-ok";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     @Override
@@ -113,11 +112,7 @@ public final class ProbeActivity extends Activity {
     private static String checkGuest(File host, File guest, File session, boolean dynarec)
         throws InterruptedException {
         try {
-            String output = runGuest(host, guest, session, dynarec);
-            if (GUEST_RESULT.equals(output.trim())) {
-                return mode(dynarec) + ": Đạt";
-            }
-            return mode(dynarec) + ": Đầu ra bất thường.\n" + output;
+            return runGuest(host, guest, session, dynarec).describe(mode(dynarec));
         } catch (IOException error) {
             return mode(dynarec) + ": " + error.getMessage();
         }
@@ -138,11 +133,10 @@ public final class ProbeActivity extends Activity {
         return bytes.toByteArray();
     }
 
-    private static String runGuest(File host, File guest, File session, boolean dynarec)
+    private static ProbeOutput runGuest(File host, File guest, File session, boolean dynarec)
         throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(host.getPath(), guest.getPath())
-            .directory(session)
-            .redirectErrorStream(true);
+            .directory(session);
         Map<String, String> env = builder.environment();
         env.clear();
         env.put("HOME", session.getPath());
@@ -153,27 +147,28 @@ public final class ProbeActivity extends Activity {
         env.put("BOX64_NORCFILES", "1");
 
         Process process = builder.start();
-        try (InputStream stream = process.getInputStream()) {
+        try (InputStream stdout = process.getInputStream();
+             InputStream stderr = process.getErrorStream()) {
             process.getOutputStream().close();
             long deadline = SystemClock.elapsedRealtime() + 10_000;
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ByteArrayOutputStream guestOutput = new ByteArrayOutputStream();
+            ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
             byte[] buffer = new byte[512];
             boolean finished;
             do {
                 finished = process.waitFor(40, TimeUnit.MILLISECONDS);
-                drain(stream, output, buffer);
+                drain(stdout, guestOutput, buffer);
+                drain(stderr, diagnostics, buffer);
                 if (!finished && SystemClock.elapsedRealtime() >= deadline) {
-                    throw new IOException("Box64 hết thời gian chờ (" + mode(dynarec) + ").");
+                    throw new IOException("Box64 hết thời gian chờ.");
                 }
             } while (!finished);
 
-            String text = new String(output.toByteArray(), StandardCharsets.UTF_8);
-            if (process.exitValue() != 0) {
-                throw new IOException(
-                    "Box64 thoát với mã " + process.exitValue() + " (" + mode(dynarec) + ").\n" + text
-                );
-            }
-            return text;
+            return new ProbeOutput(
+                process.exitValue(),
+                new String(guestOutput.toByteArray(), StandardCharsets.UTF_8),
+                new String(diagnostics.toByteArray(), StandardCharsets.UTF_8)
+            );
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();

@@ -7,11 +7,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "vn.tung.player.runtimeprobe"
+        applicationId = "vn.tung.player.runtimeprobe.v2"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     compileOptions {
@@ -32,4 +32,8 @@ android {
             keepDebugSymbols += setOf("**/libtung_box64_probe.so")
         }
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

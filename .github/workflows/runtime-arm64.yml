@@ -118,7 +118,7 @@ jobs:
           cp upstream-box64/LICENSE "$input/assets/BOX64-LICENSE.txt"
           as --64 tung-player/engine-windows/fixtures/box64-guest-smoke-x64.S -o probe-output/guest-x64.o
           ld -m elf_x86_64 -static -nostdlib -o "$input/assets/guest-x64" probe-output/guest-x64.o
-          (cd tung-player && gradle --no-daemon -Pbox64Probe=true :runtime-probe:assembleDebug)
+          (cd tung-player && gradle --no-daemon -Pbox64Probe=true :runtime-probe:testDebugUnitTest :runtime-probe:assembleDebug)
           shopt -s nullglob
           apks=(tung-player/engine-windows/probe/build/outputs/apk/debug/*.apk)
           test "${#apks[@]}" -eq 1
@@ -132,7 +132,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify "$apk"
           "$tools/aapt" dump badging "$apk" > probe-output/badging.txt
-          grep -F "package: name='vn.tung.player.runtimeprobe'" probe-output/badging.txt
+          grep -F "package: name='vn.tung.player.runtimeprobe.v2'" probe-output/badging.txt
           grep -F "sdkVersion:'28'" probe-output/badging.txt
           grep -F "native-code: 'arm64-v8a'" probe-output/badging.txt
           python3 - <<'PYBLOCK'
