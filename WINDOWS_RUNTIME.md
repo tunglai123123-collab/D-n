@@ -52,3 +52,27 @@ Cả ba gói lấy qua kết nối GitHub ở commit `30aafbdb9eea47b92669201621
 **Giấy phép:** Không thấy tệp LICENSE, COPYING, COPYRIGHT hoặc NOTICE trong cả ba danh mục archive. Giấy phép dự án upstream đã ghi trong phần đối chiếu. Cần xác định mã nguồn, bản vá và điều khoản cụ thể của bản dựng, kèm thông báo và nghĩa vụ phân phối trước khi đóng gói. Git blob khớp xác nhận tệp giống đối tượng ở commit đã ghim. SHA-256 tính tại chỗ dùng để ghim lại những byte đã kiểm tra.
 
 **Bước tiếp theo:** Xác định nguồn và cấu hình dựng của Wine custom 10.10, glibc/rootfs và Box64/Turnip. Chốt một đường tích hợp có thể tái lập, kiểm tra giấy phép, rồi xin duyệt riêng công cụ và artifact cần để dựng hoặc chạy chương trình Windows mẫu trên thiết bị thử nghiệm.
+
+## Nguồn Wine custom và tiêu chí tích hợp
+
+Đã tìm thấy [Wine 10.10 custom của Winlator](https://github.com/brunodev85/wine-10.10-custom/tree/2b9afc38d9531d384f038bbaaf3f637e515fb297). Commit khảo sát `2b9afc38d9531d384f038bbaaf3f637e515fb297` có sửa đổi X11 liên quan sự kiện nút chuột. Kho công bố mã nguồn theo LGPL 2.1 hoặc mới hơn. Chưa tìm được mối liên hệ có thể xác minh từ commit này đến binary Wine cụ thể trong rootfs Winlator. Wine upstream 10.10 tham chiếu commit `885446556ce443b496e368b8f2c68807dcc7df0f`. Hai kho cần được ghi riêng trong hồ sơ nguồn. [Wine upstream 10.10](https://github.com/wine-mirror/wine/tree/885446556ce443b496e368b8f2c68807dcc7df0f)
+
+Cây ứng dụng Winlator đã ghim công bố `rootfs.tzst` 65.254.618 byte, Git blob `3276da2f280707ccfded5dd76181e7bf7a53ec6e`, và `rootfs_patches.tzst` 4.174.031 byte, Git blob `5d2ce398eb79f425da09a31e5cd47550df9b8884`. Đây là dữ liệu metadata. Hai archive không thuộc ba gói đã kiểm tra. Trình cài upstream đặt Wine ở `/opt/wine` và có xử lý DLL x64/x86 riêng. Launcher thiết lập thư viện Linux và socket nội bộ cho dịch vụ bộ nhớ dùng chung. Không thể thay thế rootfs bằng ba archive đồ họa và Box64. [RootFSInstaller](https://github.com/brunodev85/winlator-app/blob/a030f552f452158a2db64fdb32b490fa19c0b48d/app/src/main/java/com/winlator/xenvironment/RootFSInstaller.java) · [Launcher](https://github.com/brunodev85/winlator-app/blob/a030f552f452158a2db64fdb32b490fa19c0b48d/app/src/main/java/com/winlator/xenvironment/components/GuestProgramLauncherComponent.java)
+
+Có [fork Box64 của Winlator](https://github.com/brunodev85/box64/tree/e354b32f31324624310a88b26617228256a8d8a2), nhưng tag 0.4.5 không được tìm thấy ở cả fork lẫn upstream khi kiểm tra. Đường tái lập khả thi hơn là ghim nguồn 0.4.4 có tag, commit `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a`, sau đó chốt rõ patch cần thiết và dựng trong môi trường cô lập. Build candidate DXVK upstream `2b1a284f8453baa2bd193709b67e5183074c74ba` và Mesa 26.0.3 `3f173c02d169ccc38c88fea9d58ce46ee1cf8d55` chỉ là các mốc nguồn. Chúng chưa chứng minh tương đương binary Winlator. [Box64 0.4.4](https://github.com/ptitSeb/box64/tree/2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a) · [DXVK](https://github.com/doitsujin/dxvk/tree/2b1a284f8453baa2bd193709b67e5183074c74ba) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa/-/tags/mesa-26.0.3)
+
+Winlator 11.2 khai báo target SDK 28. Tung Player giữ target SDK 35. Tích hợp cần thiết kế launcher native hợp lệ với giới hạn Android về thực thi tệp trong vùng dữ liệu ghi được, thay vì dựa vào hành vi chạy binary giải nén của bản target cũ. Bản mẫu đầu tiên chỉ cần Wine x64, một host engine ARM64, đường hiển thị và input. DXVK/Turnip được thêm sau khi chương trình Windows thử hiển thị và nhận chạm. Dùng folder URI và ID tài liệu SAF để giữ lựa chọn EXE, xác minh lại quyền và header trước khi staging. Các phiên chơi chỉ được báo sẵn sàng khi engine, gói runtime, kiến trúc và thiết bị đều được xác minh. [Android 10: chạy tệp trong thư mục ứng dụng](https://developer.android.com/about/versions/10/behavior-changes-10#execute-permission)
+
+## Chương trình kiểm tra hiển thị và thao tác chạm
+
+Đã tự dựng chương trình Win64 GUI tối thiểu từ `engine-windows/fixtures/display-smoke-x64.S` bằng GNU assembler và linker sẵn có trên Cloud. Chương trình hiển thị hộp thoại Windows và thoát với mã 0 khi nhận nút OK, mã 1 nếu không nhận được IDOK. Bản kiểm tra chỉ import `USER32.dll!MessageBoxA` và `KERNEL32.dll!ExitProcess`. Không tải EXE từ Internet và không thực thi chương trình trong bước này.
+
+```sh
+mkdir -p build/windows-smoke
+as --64 engine-windows/fixtures/display-smoke-x64.S -o build/windows-smoke/display-smoke-x64.o
+ld -mi386pep --subsystem windows --image-base 0x140000000 --entry tung_smoke_start \
+  --no-insert-timestamp --disable-reloc-section \
+  -o build/windows-smoke/display-smoke-x64.exe build/windows-smoke/display-smoke-x64.o
+```
+
+`file` và `objdump` xác nhận định dạng PE32+ GUI x86-64, entry point và hai import dự kiến. Hai lần dựng tạo cùng byte, SHA-256 `6b87de3afc1132256247acfc9161a03d401420267750ce2a24a15214ee7d75b9`. Khi có runtime ARM64, chạy mẫu trong phiên test riêng. Quan sát hộp thoại xuất hiện, chạm OK và xác nhận tiến trình kết thúc mã 0. Ca này kiểm tra cửa sổ và input, chưa đo Direct3D hoặc Vulkan.
