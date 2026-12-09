@@ -1,0 +1,160 @@
+name: Wine Windows dialog on Linux ARM64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-wine-arm64.yml'
+      - 'engine-windows/fixtures/display-smoke-x64.S'
+      - 'engine-windows/fixtures/click_wine_smoke_dialog.py'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the project-authored Win64 dialog
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-guest
+          as --64 engine-windows/fixtures/display-smoke-x64.S -o smoke-guest.o
+          ld -mi386pep --subsystem windows --image-base 0x140000000 \
+            --entry tung_smoke_start --no-insert-timestamp --disable-reloc-section \
+            -o smoke-guest/display-smoke-x64.exe smoke-guest.o
+          (cd smoke-guest && sha256sum display-smoke-x64.exe > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tung-player-project-built-win64-fixture
+          path: smoke-guest/
+          if-no-files-found: error
+          retention-days: 1
+
+  wine-x64-on-arm64:
+    needs: build-windows-fixture
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      BOX64_REVISION: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tung-player
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+          path: upstream-box64
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tung-player-project-built-win64-fixture
+          path: smoke-guest
+
+      - name: Build the ARM64 Box64 host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
+          cmake -S upstream-box64 -B box64-linux -DCMAKE_BUILD_TYPE=Release \
+            -DARM64=ON -DARM_DYNAREC=ON -DNOLOADADDR=ON \
+            -DANDROID=OFF -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
+          cmake --build box64-linux --target box64 --parallel 3
+
+      - name: Stage official Ubuntu Wine packages without installing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d wine-apt/lists/partial wine-apt/cache/archives/partial wine-apt/debs wine-root wine-report
+          apt_root="$PWD/wine-apt"
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' > "$apt_root/sources.list"
+          options=(
+            -o "Dir::Etc::sourcelist=$apt_root/sources.list"
+            -o Dir::Etc::sourceparts=-
+            -o "Dir::State::lists=$apt_root/lists"
+            -o "Dir::Cache=$apt_root/cache"
+            -o APT::Architecture=amd64
+            -o APT::Architectures=amd64
+            -o Debug::NoLocking=true
+            -o Acquire::Languages=none
+          )
+          apt-get "${options[@]}" update
+          apt-cache "${options[@]}" policy wine64 libwine > wine-report/apt-origin.txt
+          (
+            cd wine-apt/debs
+            apt-get "${options[@]}" download wine64:amd64 libwine:amd64 libc6:amd64 libgcc-s1:amd64 libstdc++6:amd64
+            sha256sum ./*.deb > ../../wine-report/wine-debs.sha256
+            for package in ./*.deb; do
+              dpkg-deb -f "$package" Package Version Architecture
+              test "$(dpkg-deb -f "$package" Architecture)" = amd64
+              dpkg-deb -x "$package" ../../wine-root
+            done
+          ) > wine-report/wine-packages.txt
+          test -x wine-root/usr/lib/wine/wine64
+          test -x wine-root/usr/lib/wine/wineserver
+
+      - name: Show and accept the Win64 dialog through Wine and Box64
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd smoke-guest && sha256sum --check SHA256SUMS)
+          command -v Xvfb
+          install -d wine-state/home wine-state/config wine-state/data wine-state/cache wine-state/tmp
+          root="$PWD/wine-root"
+          export HOME="$PWD/wine-state/home"
+          export XDG_CONFIG_HOME="$PWD/wine-state/config"
+          export XDG_DATA_HOME="$PWD/wine-state/data"
+          export XDG_CACHE_HOME="$PWD/wine-state/cache"
+          export TMPDIR="$PWD/wine-state/tmp"
+          export WINEPREFIX="$PWD/wine-state/prefix"
+          export WINEARCH=win64
+          export WINELOADER="$root/usr/lib/wine/wine64"
+          export WINESERVER="$root/usr/lib/wine/wineserver"
+          export WINEDLLPATH="$root/usr/lib/x86_64-linux-gnu/wine"
+          export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml='
+          export WINEDEBUG=-all
+          export BOX64_LD_LIBRARY_PATH="$root/usr/lib/x86_64-linux-gnu:$root/lib/x86_64-linux-gnu"
+          export BOX64_PATH="$root/usr/lib/wine"
+          export BOX64_NOBANNER=1 BOX64_LOG=0 BOX64_DYNAREC=1 BOX64_NORCFILES=1
+          Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp \
+            3>wine-state/display-number >wine-report/xvfb.log 2>&1 &
+          xpid=$!
+          guest_pid=
+          trap 'if [[ -n "$guest_pid" ]]; then kill "$guest_pid" 2>/dev/null || true; fi; kill "$xpid" 2>/dev/null || true' EXIT
+          for poll in {1..80}; do
+            if [[ -s wine-state/display-number ]]; then break; fi
+            kill -0 "$xpid"
+            sleep 0.1
+          done
+          display_number="$(cat wine-state/display-number)"
+          [[ "$display_number" =~ ^[0-9]+$ ]]
+          export DISPLAY=":$display_number"
+          timeout 100s "$PWD/box64-linux/box64" "$WINELOADER" "$PWD/smoke-guest/display-smoke-x64.exe" \
+            >wine-report/wine-stdout.txt 2>wine-report/wine-stderr.txt &
+          guest_pid=$!
+          python3 tung-player/engine-windows/fixtures/click_wine_smoke_dialog.py | tee wine-report/input.txt
+          wait "$guest_pid"
+          guest_pid=
+          printf 'platform=linux-aarch64-glibc\nbox64_source=%s\nguest=windows-x64\nwindow=observed\ninput=return\nexit=0\n' \
+            "$BOX64_REVISION" > wine-report/result.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wine-box64-arm64-smoke-report
+          path: wine-report/
+          if-no-files-found: warn
+          retention-days: 7
