@@ -95,7 +95,11 @@ jobs:
           apt-cache "${options[@]}" policy wine64 libwine > wine-report/apt-origin.txt
           (
             cd wine-apt/debs
-            apt-get "${options[@]}" download wine64:amd64 libwine:amd64 libc6:amd64 libgcc-s1:amd64 libstdc++6:amd64
+            apt-get "${options[@]}" download \
+              wine64:amd64 libwine:amd64 libc6:amd64 libgcc-s1:amd64 libstdc++6:amd64 \
+              libunwind8:amd64 liblzma5:amd64 libfreetype6:amd64 libpng16-16t64:amd64 \
+              zlib1g:amd64 libbrotli1:amd64 libbz2-1.0:amd64 libfontconfig1:amd64 libexpat1:amd64 \
+              libx11-6:amd64 libxcb1:amd64 libxau6:amd64 libxdmcp6:amd64 libxext6:amd64
             sha256sum ./*.deb > ../../wine-report/wine-debs.sha256
             for package in ./*.deb; do
               dpkg-deb -f "$package" Package Version Architecture
@@ -105,6 +109,9 @@ jobs:
           ) > wine-report/wine-packages.txt
           test -x wine-root/usr/lib/wine/wine64
           test -x wine-root/usr/lib/wine/wineserver
+          ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
+          test -f "$ntdll"
+          readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
 
       - name: Show and accept the Win64 dialog through Wine and Box64
         shell: bash
@@ -123,17 +130,29 @@ jobs:
           export WINEARCH=win64
           export WINELOADER="$root/usr/lib/wine/wine64"
           export WINESERVER="$root/usr/lib/wine/wineserver"
-          export WINEDLLPATH="$root/usr/lib/x86_64-linux-gnu/wine"
+          wine_modules="$root/usr/lib/x86_64-linux-gnu/wine"
+          export WINEDLLPATH="$wine_modules/x86_64-unix:$wine_modules"
           export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml='
           export WINEDEBUG=-all
           export BOX64_LD_LIBRARY_PATH="$root/usr/lib/x86_64-linux-gnu:$root/lib/x86_64-linux-gnu"
           export BOX64_PATH="$root/usr/lib/wine"
-          export BOX64_NOBANNER=1 BOX64_LOG=0 BOX64_DYNAREC=1 BOX64_NORCFILES=1
+          export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNAREC=1 BOX64_NORCFILES=1
           Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp \
             3>wine-state/display-number >wine-report/xvfb.log 2>&1 &
           xpid=$!
           guest_pid=
-          trap 'if [[ -n "$guest_pid" ]]; then kill "$guest_pid" 2>/dev/null || true; fi; kill "$xpid" 2>/dev/null || true' EXIT
+          cleanup() {
+            local status=$?
+            if [[ -n "$guest_pid" ]]; then kill "$guest_pid" 2>/dev/null || true; fi
+            kill "$xpid" 2>/dev/null || true
+            if (( status != 0 )); then
+              for log in wine-report/wine-stdout.txt wine-report/wine-stderr.txt; do
+                if [[ -f "$log" ]]; then tail -n 80 "$log"; fi
+              done
+            fi
+            return "$status"
+          }
+          trap cleanup EXIT
           for poll in {1..80}; do
             if [[ -s wine-state/display-number ]]; then break; fi
             kill -0 "$xpid"
@@ -145,6 +164,14 @@ jobs:
           timeout 100s "$PWD/box64-linux/box64" "$WINELOADER" "$PWD/smoke-guest/display-smoke-x64.exe" \
             >wine-report/wine-stdout.txt 2>wine-report/wine-stderr.txt &
           guest_pid=$!
+          for poll in {1..10}; do
+            if ! kill -0 "$guest_pid" 2>/dev/null; then
+              wait "$guest_pid"
+              echo "Wine exited before the dialog appeared" >&2
+              exit 1
+            fi
+            sleep 0.2
+          done
           python3 tung-player/engine-windows/fixtures/click_wine_smoke_dialog.py | tee wine-report/input.txt
           wait "$guest_pid"
           guest_pid=
