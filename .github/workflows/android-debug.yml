@@ -28,7 +28,9 @@ jobs:
           cache-disabled: true
 
       - name: Prepare Android SDK 35
-        run: sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
 
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
