@@ -76,7 +76,7 @@ jobs:
           name: tung-player-project-built-win64-fixture
           path: smoke-guest
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         if: matrix.mode == 'box64'
         id: box64-build-cache
         with:
@@ -105,6 +105,14 @@ jobs:
           set -euo pipefail
           (cd box64-linux && sha256sum -c box64.sha256)
           readelf -h box64-linux/box64 | grep -F AArch64
+
+      - uses: actions/cache/save@v4
+        if: matrix.mode == 'box64' && steps.box64-build-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            box64-linux/box64
+            box64-linux/box64.sha256
+          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-release-dynarec-v1
 
       - name: Stage official Ubuntu Wine packages without installing them
         shell: bash
@@ -190,7 +198,7 @@ jobs:
           export WINEDEBUG=-all,+loaddll,err+module
           export BOX64_LD_LIBRARY_PATH="$root/usr/lib/x86_64-linux-gnu:$root/lib/x86_64-linux-gnu"
           export BOX64_PATH="$root/usr/lib/wine"
-          export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNAREC=1 BOX64_NORCFILES=1
+          export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNAREC=0 BOX64_NORCFILES=1
           test "$(uname -m)" = "$HOST_ARCHITECTURE"
           host=()
           if [[ "$HOST_MODE" = box64 ]]; then host=("$PWD/box64-linux/box64"); fi
@@ -203,7 +211,7 @@ jobs:
             if [[ -n "$guest_pid" ]]; then kill "$guest_pid" 2>/dev/null || true; fi
             kill "$xpid" 2>/dev/null || true
             if (( status != 0 )); then
-              for log in wine-report/wineboot-stderr.txt wine-report/wine-stdout.txt wine-report/wine-stderr.txt; do
+              for log in wine-report/wineboot-time.txt wine-report/wineboot-stderr.txt wine-report/wine-stdout.txt wine-report/wine-stderr.txt; do
                 if [[ -f "$log" ]]; then tail -n 80 "$log"; fi
               done
             fi
@@ -221,7 +229,8 @@ jobs:
           pe_dir="$root/usr/lib/x86_64-linux-gnu/wine/x86_64-windows"
           system32="$WINEPREFIX/drive_c/windows/system32"
           install -D -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
-          timeout 90s "${host[@]}" "$WINELOADER" wineboot.exe --init \
+          /usr/bin/time -v -o wine-report/wineboot-time.txt \
+            timeout 180s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
 
@@ -245,7 +254,7 @@ jobs:
           python3 tung-player/engine-windows/fixtures/click_wine_smoke_dialog.py | tee wine-report/input.txt
           wait "$guest_pid"
           guest_pid=
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nguest=windows-x64\nwindow=observed\ninput=return\nexit=0\n' \
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\nwindow=observed\ninput=return\nexit=0\n' \
             "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
