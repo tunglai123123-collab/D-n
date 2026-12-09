@@ -8,3 +8,7 @@ if (providers.gradleProperty("box64Probe").orNull == "true") {
     include(":runtime-probe")
     project(":runtime-probe").projectDir = file("engine-windows/probe")
 }
+if (providers.gradleProperty("wineProbe").orNull == "true") {
+    include(":wine-probe")
+    project(":wine-probe").projectDir = file("engine-windows/wine-probe")
+}

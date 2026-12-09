@@ -2,15 +2,24 @@ name: Wine Windows dialog on Linux ARM64
 
 on:
   workflow_dispatch:
+    inputs:
+      box64_probe_run:
+        description: Verified Android ARM64 Runtime Check workflow run ID
+        type: string
+        default: '48355335107'
   push:
     branches: [main]
     paths:
       - '.github/workflows/runtime-wine-arm64.yml'
       - 'engine-windows/fixtures/display-smoke-x64.S'
+      - 'engine-windows/fixtures/wine-console-smoke-x64.S'
+      - 'engine-windows/tools/package_wine_probe.py'
+      - 'engine-windows/wine-probe/**'
       - 'engine-windows/fixtures/click_wine_smoke_dialog.py'
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-windows-fixture:
@@ -30,7 +39,11 @@ jobs:
           ld -mi386pep --subsystem windows --image-base 0x140000000 \
             --entry tung_smoke_start --no-insert-timestamp --disable-reloc-section \
             -o smoke-guest/display-smoke-x64.exe smoke-guest.o
-          (cd smoke-guest && sha256sum display-smoke-x64.exe > SHA256SUMS)
+          as --64 engine-windows/fixtures/wine-console-smoke-x64.S -o console-guest.o
+          ld -mi386pep --subsystem console --image-base 0x140000000 \
+            --entry tung_console_start --no-insert-timestamp --disable-reloc-section \
+            -o smoke-guest/console-smoke-x64.exe console-guest.o
+          (cd smoke-guest && sha256sum display-smoke-x64.exe console-smoke-x64.exe > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -254,6 +267,9 @@ jobs:
           python3 tung-player/engine-windows/fixtures/click_wine_smoke_dialog.py | tee wine-report/input.txt
           wait "$guest_pid"
           guest_pid=
+          BOX64_LOG=0 timeout 45s "${host[@]}" "$WINELOADER" "$PWD/smoke-guest/console-smoke-x64.exe" \
+            >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
+          grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
           printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\nwindow=observed\ninput=return\nexit=0\n' \
             "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
 
@@ -263,4 +279,120 @@ jobs:
           name: wine-windows-smoke-${{ matrix.mode }}-${{ matrix.architecture }}
           path: wine-report/
           if-no-files-found: warn
+          retention-days: 7
+
+
+      - name: Prepare Wine and corresponding source archives
+        if: matrix.mode == 'native'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt_root="$PWD/wine-apt"
+          options=(
+            -o "Dir::Etc::sourcelist=$apt_root/sources.list"
+            -o Dir::Etc::sourceparts=-
+            -o "Dir::State::status=$apt_root/status"
+            -o "Dir::State::lists=$apt_root/lists"
+            -o "Dir::Cache=$apt_root/cache"
+            -o APT::Architecture=amd64
+            -o APT::Architectures=amd64
+            -o Debug::NoLocking=true
+            -o Acquire::Languages=none
+          )
+          (
+            cd wine-apt/debs
+            apt-get "${options[@]}" download gcc-14-base:amd64
+            for package in ./gcc-14-base_*.deb; do dpkg-deb -x "$package" ../../wine-root; done
+          )
+          printf '%s\n' 'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' >> "$apt_root/sources.list"
+          apt-get "${options[@]}" update
+
+          assets="$PWD/tung-player/engine-windows/wine-probe/build/wine-probe/assets"
+          python3 tung-player/engine-windows/tools/package_wine_probe.py wine-root wine-apt/debs "$assets"
+          cp smoke-guest/console-smoke-x64.exe "$assets/"
+          mkdir -p wine-corresponding-source
+          while IFS= read -r source; do
+            (cd wine-corresponding-source && apt-get "${options[@]}" source --download-only --only-source "$source")
+          done < "$assets/source-packages.txt"
+          cp "$assets/wine-provenance.json" "$assets/source-packages.txt" wine-corresponding-source/
+          (cd wine-corresponding-source && sha256sum ./*.dsc ./*.tar.* > SHA256SUMS)
+          sha256sum "$assets/wine-runtime.zip" > wine-report/wine-runtime.sha256
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'native'
+        with:
+          name: wine-check-corresponding-source
+          path: wine-corresponding-source/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'native'
+        with:
+          name: tung-player-runtime-check-android
+          path: verified-box64-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.box64_probe_run || '48355335107' }}
+
+      - uses: actions/setup-java@v4
+        if: matrix.mode == 'native'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.mode == 'native'
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+
+      - uses: android-actions/setup-android@v3
+        if: matrix.mode == 'native'
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
+
+      - name: Build and verify Wine Check APK
+        if: matrix.mode == 'native'
+        shell: bash
+        run: |
+          set -euo pipefail
+          android_tools="${ANDROID_HOME:?}/build-tools/35.0.0"
+          boxapk="$PWD/verified-box64-apk/tung-player-runtime-check.apk"
+          (cd verified-box64-apk && sha256sum -c tung-player-runtime-check.apk.sha256)
+          "$android_tools/apksigner" verify "$boxapk"
+          "$android_tools/aapt" dump badging "$boxapk" > wine-report/box64-apk.txt
+          grep -F 'native-code: '"'"'arm64-v8a'"'" wine-report/box64-apk.txt
+          probe="$PWD/tung-player/engine-windows/wine-probe/build/wine-probe"
+          mkdir -p "$probe/jniLibs/arm64-v8a" wine-check-output
+          unzip -p "$boxapk" lib/arm64-v8a/libtung_box64_probe.so > "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so"
+          unzip -p "$boxapk" assets/BOX64-LICENSE.txt > "$probe/assets/BOX64-LICENSE.txt"
+          readelf -hlW "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" > wine-report/box64-host.txt
+          grep -F 'AArch64' wine-report/box64-host.txt
+          grep -F '/system/bin/linker64' wine-report/box64-host.txt
+          sha256sum "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" > wine-report/box64-host.sha256
+          printf 'Source run and matching archives: %s/%s/actions/runs/%s#artifacts\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$probe/assets/corresponding-source.txt"
+          (cd tung-player && gradle --no-daemon -PwineProbe=true :wine-probe:testDebugUnitTest :wine-probe:assembleDebug)
+          shopt -s nullglob
+          builds=(tung-player/engine-windows/wine-probe/build/outputs/apk/debug/*.apk)
+          test "${#builds[@]}" -eq 1
+          apk=wine-check-output/tung-player-wine-check.apk
+          cp "${builds[0]}" "$apk"
+          "$android_tools/apksigner" verify "$apk"
+          "$android_tools/aapt" dump badging "$apk" > wine-check-output/apk.txt
+          grep -F "package: name='vn.tung.player.wineprobe'" wine-check-output/apk.txt
+          grep -F 'native-code: '"'"'arm64-v8a'"'" wine-check-output/apk.txt
+          for entry in assets/wine-runtime.zip assets/console-smoke-x64.exe assets/wine-provenance.json assets/corresponding-source.txt; do
+            packaged="$(unzip -p "$apk" "$entry" | sha256sum)"
+            staged="$(sha256sum "$probe/$entry")"
+            test "${packaged%% *}" = "${staged%% *}"
+          done
+          (cd wine-check-output && sha256sum tung-player-wine-check.apk > tung-player-wine-check.apk.sha256)
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'native'
+        with:
+          name: tung-player-wine-check-android
+          path: wine-check-output/
+          if-no-files-found: error
           retention-days: 7
