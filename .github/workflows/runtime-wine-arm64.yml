@@ -344,7 +344,6 @@ jobs:
         if: matrix.mode == 'native'
         with:
           gradle-version: '8.9'
-          cache-disabled: true
 
       - uses: android-actions/setup-android@v3
         if: matrix.mode == 'native'
@@ -372,7 +371,7 @@ jobs:
           sha256sum "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" > wine-report/box64-host.sha256
           printf 'Source run and matching archives: %s/%s/actions/runs/%s#artifacts\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$probe/assets/corresponding-source.txt"
-          (cd tung-player && gradle --no-daemon -PwineProbe=true :wine-probe:testDebugUnitTest :wine-probe:assembleDebug)
+          (cd tung-player && gradle --no-daemon -PciMavenCentralMirror=true -PwineProbe=true :wine-probe:testDebugUnitTest :wine-probe:assembleDebug)
           shopt -s nullglob
           builds=(tung-player/engine-windows/wine-probe/build/outputs/apk/debug/*.apk)
           test "${#builds[@]}" -eq 1
