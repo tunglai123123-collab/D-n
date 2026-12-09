@@ -1,0 +1,86 @@
+name: Android ARM64 runtime compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-arm64.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  box64-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BOX64_REVISION: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+      SDK_NDK_VERSION: 28.2.13676358
+      SDK_CMAKE_VERSION: 3.22.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+          path: upstream-box64
+          persist-credentials: false
+
+      - name: Prepare Android native toolchain
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools ndk;28.2.13676358 cmake;3.22.1'
+
+      - name: Build Box64 from source for Android 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
+          cmake="${ANDROID_HOME:?}/cmake/$SDK_CMAKE_VERSION/bin/cmake"
+          ninja="$ANDROID_HOME/cmake/$SDK_CMAKE_VERSION/bin/ninja"
+          ndk="$ANDROID_HOME/ndk/$SDK_NDK_VERSION"
+          "$cmake" -S upstream-box64 -B box64-build -G Ninja \
+            "-DCMAKE_MAKE_PROGRAM=$ninja" \
+            "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON \
+            -DANDROID=ON -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
+          "$cmake" --build box64-build --target box64 --parallel 2
+
+      - name: Validate Android ELF with no host execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          readelf="$ANDROID_HOME/ndk/$SDK_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          binary=box64-build/box64
+          mkdir -p runtime-report
+          "$readelf" --file-header --program-headers --dynamic --wide "$binary" > runtime-report/box64-elf.txt
+          grep -Eq 'Class:[[:space:]]+ELF64' runtime-report/box64-elf.txt
+          grep -Eq 'Type:[[:space:]]+DYN' runtime-report/box64-elf.txt
+          grep -Eq 'Machine:[[:space:]]+AArch64' runtime-report/box64-elf.txt
+          grep -F 'Requesting program interpreter: /system/bin/linker64]' runtime-report/box64-elf.txt
+          if grep -Eq '\((RPATH|RUNPATH)\)' runtime-report/box64-elf.txt; then
+            echo 'Unexpected RPATH or RUNPATH' >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("runtime-report/box64-elf.txt").read_text().splitlines()
+          segments = [line.split() for line in lines if line.lstrip().startswith("LOAD ")]
+          assert segments, "No ELF LOAD segments"
+          for segment in segments:
+              assert int(segment[-1], 0) >= 0x4000, "LOAD alignment below 16 KiB"
+              assert (int(segment[1], 0) - int(segment[2], 0)) % 0x4000 == 0, "Misaligned LOAD segment"
+          PY
+          sha256sum "$binary" > runtime-report/box64.sha256
+          printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=26\n' \
+            "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt
+          cp upstream-box64/LICENSE runtime-report/BOX64-LICENSE.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box64-android-arm64-report
+          path: runtime-report/
+          if-no-files-found: error
+          retention-days: 7
