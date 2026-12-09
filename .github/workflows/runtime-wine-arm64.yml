@@ -12,6 +12,7 @@ on:
       - 'engine-windows/fixtures/wine-console-smoke-x64.S'
       - 'engine-windows/fixtures/glibc-errno-smoke-x64.c'
       - 'engine-windows/tools/package_wine_probe.py'
+      - 'engine-windows/tools/wine_probe_sbom.py'
       - 'engine-windows/wine-probe/**'
       - 'engine-windows/fixtures/click_wine_smoke_dialog.py'
 
@@ -230,7 +231,10 @@ jobs:
           chmod u+x smoke-guest/glibc-errno-smoke-x64
           BOX64_EMULATED_LIBS=liblzma.so.5 BOX64_LOG=0 \
             timeout 25s "${host[@]}" "$PWD/smoke-guest/glibc-errno-smoke-x64" \
-            > wine-report/glibc-stdout.txt 2> wine-report/glibc-stderr.txt
+            > wine-report/glibc-stdout.txt 2> wine-report/glibc-stderr.txt || {
+              cat wine-report/glibc-stderr.txt >&2
+              exit 1
+            }
           grep -Fx 'tung-player-glibc-errno-lzma-ok' wine-report/glibc-stdout.txt
           Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp \
             3>wine-state/display-number >wine-report/xvfb.log 2>&1 &
@@ -287,7 +291,7 @@ jobs:
           BOX64_LOG=0 timeout 45s "${host[@]}" "$WINELOADER" "$PWD/smoke-guest/console-smoke-x64.exe" \
             >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
           grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\nwindow=observed\ninput=return\nexit=0\n' \
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\nwindow=pixels-verified\ninput=return\nexit=0\n' \
             "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
@@ -384,13 +388,13 @@ jobs:
           sha256sum "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" > wine-report/box64-host.sha256
           printf 'Source run and matching archives: %s/%s/actions/runs/%s#artifacts\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$probe/assets/corresponding-source.txt"
-          (cd tung-player && gradle --no-daemon -PciMavenCentralMirror=true -PwineProbe=true :wine-probe:testDebugUnitTest :wine-probe:assembleDebug)
+          (cd tung-player && gradle --no-daemon -PciMavenCentralMirror=true -PwineProbe=true :wine-probe:testDebugUnitTest :wine-probe:lintDebug :wine-probe:assembleDebug)
           shopt -s nullglob
           builds=(tung-player/engine-windows/wine-probe/build/outputs/apk/debug/*.apk)
           test "${#builds[@]}" -eq 1
           apk=wine-check-output/tung-player-wine-check.apk
           cp "${builds[0]}" "$apk"
-          "$android_tools/apksigner" verify "$apk"
+          "$android_tools/apksigner" verify --verbose --print-certs "$apk"
           "$android_tools/aapt" dump badging "$apk" > wine-check-output/apk.txt
           grep -F "package: name='vn.tung.player.wineprobe.v3'" wine-check-output/apk.txt
           grep -F 'native-code: '"'"'arm64-v8a'"'" wine-check-output/apk.txt
@@ -403,6 +407,13 @@ jobs:
             test "${packaged%% *}" = "${staged%% *}"
           done
           (cd wine-check-output && sha256sum tung-player-wine-check.apk > tung-player-wine-check.apk.sha256)
+          cat wine-check-output/tung-player-wine-check.apk.sha256
+          version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" wine-check-output/apk.txt)"
+          test -n "$version"
+          python3 tung-player/engine-windows/tools/wine_probe_sbom.py \
+            "$probe/assets/wine-provenance.json" "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" \
+            "$BOX64_REVISION" "$apk" "$version" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            > wine-check-output/wine-runtime.cdx.json
 
       - uses: actions/upload-artifact@v4
         if: matrix.mode == 'native'

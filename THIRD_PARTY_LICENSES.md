@@ -1,0 +1,9 @@
+# Thành phần bên thứ ba trong Wine Check
+
+| Thành phần | Phiên bản và giấy phép | Bằng chứng đi kèm |
+| --- | --- | --- |
+| Box64 | `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a`, MIT | `assets/BOX64-LICENSE.txt`, bản vá Bionic trong repo, SHA-256 của host trong SBOM |
+| Wine Ubuntu Noble amd64 | `9.0~repack-4build3`, dự án Wine dùng LGPL 2.1 hoặc mới hơn. Đọc thông báo Ubuntu cho các tệp có giấy phép khác. | `assets/ubuntu-notices/wine64.txt`, `assets/ubuntu-notices/libwine.txt`, mã nguồn và Debian patch trong artifact `wine-check-corresponding-source` |
+| Các gói Ubuntu khác | Phiên bản và mã nguồn tương ứng theo từng DEB, giấy phép theo thông báo của nhà đóng gói | `assets/wine-provenance.json`, `assets/ubuntu-notices/`, `wine-runtime.cdx.json` và artifact nguồn |
+
+SBOM mô tả các đầu vào runtime của APK debug. Một số DEB cung cấp nhiều tệp và quy trình đóng gói chỉ lấy các đường dẫn runtime được khai báo. Dùng thông báo Ubuntu để xác định giấy phép của từng tệp. Kiểm tra lưu trữ mã nguồn tương ứng trước khi phân phối release. [Box64](https://github.com/ptitSeb/box64/blob/2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a/LICENSE) · [Workflow Wine Check](https://github.com/tunglai123123-collab/D-n/blob/main/.github/workflows/runtime-wine-arm64.yml)
