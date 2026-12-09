@@ -1,0 +1,38 @@
+name: Audit the pinned Winlator rootfs metadata
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-rootfs-audit.yml'
+      - 'engine-windows/tools/audit_rootfs.py'
+
+permissions:
+  contents: read
+
+jobs:
+  audit-rootfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Read the official rootfs as inert data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-input runtime-report
+          curl --fail --silent --show-error --proto '=https' --max-time 180 \
+            --max-filesize 65254618 --output runtime-input/rootfs.tzst \
+            https://raw.githubusercontent.com/brunodev85/winlator-app/a030f552f452158a2db64fdb32b490fa19c0b48d/app/src/main/assets/rootfs.tzst
+          python3 engine-windows/tools/audit_rootfs.py runtime-input/rootfs.tzst | tee runtime-report/rootfs.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winlator-rootfs-inventory
+          path: runtime-report/rootfs.json
+          if-no-files-found: error
+          retention-days: 7
