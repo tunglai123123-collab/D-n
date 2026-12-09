@@ -1,12 +1,17 @@
 name: Android ARM64 runtime compatibility
 
 on:
+  workflow_call:
+    inputs:
+      host_only:
+        type: boolean
+        default: false
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - '.github/workflows/runtime-arm64.yml'
-      - 'engine-windows/patches/box64-bionic-pthread.patch'
+      - 'engine-windows/patches/box64-bionic-*.patch'
       - 'engine-windows/probe/**'
       - 'engine-windows/fixtures/box64-guest-smoke-x64.S'
 
@@ -49,9 +54,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
-          patch="$PWD/tung-player/engine-windows/patches/box64-bionic-pthread.patch"
-          git -C upstream-box64 apply --check "$patch"
-          git -C upstream-box64 apply "$patch"
+          for patch in "$PWD"/tung-player/engine-windows/patches/box64-bionic-*.patch; do
+            git -C upstream-box64 apply --check "$patch"
+            git -C upstream-box64 apply "$patch"
+          done
           cmake="${ANDROID_HOME:?}/cmake/$SDK_CMAKE_VERSION/bin/cmake"
           ninja="$ANDROID_HOME/cmake/$SDK_CMAKE_VERSION/bin/ninja"
           ndk="$ANDROID_HOME/ndk/$SDK_NDK_VERSION"
@@ -89,11 +95,15 @@ jobs:
               assert int(segment[-1], 0) >= 0x4000, "LOAD alignment below 16 KiB"
               assert (int(segment[1], 0) - int(segment[2], 0)) % 0x4000 == 0, "Misaligned LOAD segment"
           PY
+          nm="${readelf%/*}/llvm-nm"
+          "$nm" --dynamic --defined-only "$binary" > runtime-report/box64-exports.txt
+          grep -E ' [Tt] my___libc_init$' runtime-report/box64-exports.txt
+          grep -E ' [Tt] my___libc_start_main$' runtime-report/box64-exports.txt
           sha256sum "$binary" > runtime-report/box64.sha256
           printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=28\n' \
             "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt
           cp upstream-box64/LICENSE runtime-report/BOX64-LICENSE.txt
-          cp tung-player/engine-windows/patches/box64-bionic-pthread.patch runtime-report/
+          cp tung-player/engine-windows/patches/box64-bionic-*.patch runtime-report/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -103,12 +113,32 @@ jobs:
           retention-days: 7
 
 
+      - name: Stage verified Android host for Wine Check
+        if: inputs.host_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p box64-host
+          cp box64-build/box64 box64-host/libtung_box64_probe.so
+          cp runtime-report/BOX64-LICENSE.txt runtime-report/build.txt runtime-report/box64-exports.txt box64-host/
+          (cd box64-host && sha256sum libtung_box64_probe.so > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.host_only
+        with:
+          name: box64-android-verified-host
+          path: box64-host/
+          if-no-files-found: error
+          retention-days: 7
+
       - uses: gradle/actions/setup-gradle@v4
+        if: ${{ !inputs.host_only }}
         with:
           gradle-version: '8.9'
           cache-disabled: true
 
       - name: Package a standalone on-device runtime check
+        if: ${{ !inputs.host_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -125,6 +155,7 @@ jobs:
           cp "${apks[0]}" probe-output/tung-player-runtime-check.apk
 
       - name: Verify the runtime check APK
+        if: ${{ !inputs.host_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -155,6 +186,7 @@ jobs:
           (cd probe-output && sha256sum tung-player-runtime-check.apk > tung-player-runtime-check.apk.sha256)
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.host_only }}
         with:
           name: tung-player-runtime-check-android
           path: |

@@ -1,0 +1,28 @@
+--- a/src/emu/entrypoint.c
++++ b/src/emu/entrypoint.c
+@@ -29,7 +29,9 @@
+     SetRBP(emu, Pop64(emu));    // restore RBP
+     emu->quit = 1; // finished!
+ }
+-#else
++#endif
++
++// The x86-64 guest may use glibc even when the host uses Android Bionic.
+ EXPORT int32_t my___libc_start_main(x64emu_t* emu, int (*main) (int, char * *, char * *), int argc, char * * ubp_av, void (*init) (void), void (*fini) (void), void (*rtld_fini) (void), void (* stack_end))
+ {
+     (void)argc; (void)ubp_av; (void)fini; (void)rtld_fini; (void)stack_end;
+@@ -86,7 +88,8 @@
+     }
+     return (int)GetEAX(emu);
+ }
+-#ifdef BOX32
++
++#if defined(BOX32) && !defined(ANDROID)
+ #ifdef ANDROID
+ void EXPORT my32___libc_init(x64emu_t* emu, void* raw_args , void (*onexit)(void) , int (*main)(int, char**, char**), void const * const structors )
+ {
+@@ -144,4 +147,3 @@
+ }
+ #endif
+ #endif
+-#endif

@@ -2,15 +2,12 @@ name: Wine Windows dialog on Linux ARM64
 
 on:
   workflow_dispatch:
-    inputs:
-      box64_probe_run:
-        description: Verified Android ARM64 Runtime Check workflow run ID
-        type: string
-        default: '48355335107'
   push:
     branches: [main]
     paths:
       - '.github/workflows/runtime-wine-arm64.yml'
+      - '.github/workflows/runtime-arm64.yml'
+      - 'engine-windows/patches/box64-bionic-*.patch'
       - 'engine-windows/fixtures/display-smoke-x64.S'
       - 'engine-windows/fixtures/wine-console-smoke-x64.S'
       - 'engine-windows/tools/package_wine_probe.py'
@@ -19,9 +16,13 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
+  build-android-host:
+    uses: ./.github/workflows/runtime-arm64.yml
+    with:
+      host_only: true
+
   build-windows-fixture:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -53,7 +54,7 @@ jobs:
           retention-days: 1
 
   wine-x64-on-arm64:
-    needs: build-windows-fixture
+    needs: [build-windows-fixture, build-android-host]
     strategy:
       fail-fast: false
       matrix:
@@ -329,10 +330,8 @@ jobs:
       - uses: actions/download-artifact@v4
         if: matrix.mode == 'native'
         with:
-          name: tung-player-runtime-check-android
-          path: verified-box64-apk
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.box64_probe_run || '48355335107' }}
+          name: box64-android-verified-host
+          path: verified-box64-host
 
       - uses: actions/setup-java@v4
         if: matrix.mode == 'native'
@@ -356,15 +355,12 @@ jobs:
         run: |
           set -euo pipefail
           android_tools="${ANDROID_HOME:?}/build-tools/35.0.0"
-          boxapk="$PWD/verified-box64-apk/tung-player-runtime-check.apk"
-          (cd verified-box64-apk && sha256sum -c tung-player-runtime-check.apk.sha256)
-          "$android_tools/apksigner" verify "$boxapk"
-          "$android_tools/aapt" dump badging "$boxapk" > wine-report/box64-apk.txt
-          grep -F 'native-code: '"'"'arm64-v8a'"'" wine-report/box64-apk.txt
+          (cd verified-box64-host && sha256sum -c SHA256SUMS)
+          grep -E ' [Tt] my___libc_start_main$' verified-box64-host/box64-exports.txt
           probe="$PWD/tung-player/engine-windows/wine-probe/build/wine-probe"
           mkdir -p "$probe/jniLibs/arm64-v8a" wine-check-output
-          unzip -p "$boxapk" lib/arm64-v8a/libtung_box64_probe.so > "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so"
-          unzip -p "$boxapk" assets/BOX64-LICENSE.txt > "$probe/assets/BOX64-LICENSE.txt"
+          cp verified-box64-host/libtung_box64_probe.so "$probe/jniLibs/arm64-v8a/"
+          cp verified-box64-host/BOX64-LICENSE.txt "$probe/assets/"
           readelf -hlW "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so" > wine-report/box64-host.txt
           grep -F 'AArch64' wine-report/box64-host.txt
           grep -F '/system/bin/linker64' wine-report/box64-host.txt
@@ -379,8 +375,11 @@ jobs:
           cp "${builds[0]}" "$apk"
           "$android_tools/apksigner" verify "$apk"
           "$android_tools/aapt" dump badging "$apk" > wine-check-output/apk.txt
-          grep -F "package: name='vn.tung.player.wineprobe'" wine-check-output/apk.txt
+          grep -F "package: name='vn.tung.player.wineprobe.v2'" wine-check-output/apk.txt
           grep -F 'native-code: '"'"'arm64-v8a'"'" wine-check-output/apk.txt
+          host_in_apk="$(unzip -p "$apk" lib/arm64-v8a/libtung_box64_probe.so | sha256sum)"
+          host_staged="$(sha256sum "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so")"
+          test "${host_in_apk%% *}" = "${host_staged%% *}"
           for entry in assets/wine-runtime.zip assets/console-smoke-x64.exe assets/wine-provenance.json assets/corresponding-source.txt; do
             packaged="$(unzip -p "$apk" "$entry" | sha256sum)"
             staged="$(sha256sum "$probe/$entry")"

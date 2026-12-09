@@ -24,10 +24,12 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 public final class WineProbeActivity extends Activity {
     private static final Object INSTALL_LOCK = new Object();
     private static final int STREAM_LIMIT = 8192;
+    private static final Pattern ANSI_COLOR = Pattern.compile("\\x1B\\[[0-9;]*m");
     private static final String EXPECTED = "tung-player-wine-win64-ok\n";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -195,16 +197,21 @@ public final class WineProbeActivity extends Activity {
                 drain(stderr, errors, buffer);
                 if (!finished && SystemClock.elapsedRealtime() >= deadline) {
                     throw new IOException("Hết thời gian chờ tiến trình Wine.\n"
-                        + new String(errors.toByteArray(), StandardCharsets.UTF_8));
+                        + readOutput(errors));
                 }
             } while (!finished);
             return new Output(process.exitValue(), new String(output.toByteArray(), StandardCharsets.UTF_8),
-                new String(errors.toByteArray(), StandardCharsets.UTF_8));
+                readOutput(errors));
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();
             }
         }
+    }
+
+    private static String readOutput(ByteArrayOutputStream bytes) {
+        String text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        return ANSI_COLOR.matcher(text).replaceAll("");
     }
 
     private static void drain(InputStream input, ByteArrayOutputStream output, byte[] buffer) throws IOException {
