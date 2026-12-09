@@ -13,7 +13,9 @@ REQUIRED = ("usr/lib/wine/wine64", "usr/lib/wine/wineserver",
             "usr/lib/wine/wineserver64",
             "usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so",
             "usr/lib/x86_64-linux-gnu/wine/x86_64-windows/kernel32.dll",
-            "usr/lib/x86_64-linux-gnu/wine/x86_64-windows/zlib1.dll")
+            "usr/lib/x86_64-linux-gnu/wine/x86_64-windows/zlib1.dll",
+            "usr/lib/x86_64-linux-gnu/liblzma.so.5",
+            "usr/lib/x86_64-linux-gnu/libunwind.so.8")
 
 
 def within(root, path):

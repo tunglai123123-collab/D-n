@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
         android:allowBackup="false"
-        android:label="Tung Player Wine Check 2"
+        android:label="Tung Player Wine Check 3"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name=".WineProbeActivity" android:exported="true">
             <intent-filter>

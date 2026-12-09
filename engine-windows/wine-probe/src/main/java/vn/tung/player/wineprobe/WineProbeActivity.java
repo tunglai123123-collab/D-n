@@ -30,7 +30,8 @@ public final class WineProbeActivity extends Activity {
     private static final Object INSTALL_LOCK = new Object();
     private static final int STREAM_LIMIT = 8192;
     private static final Pattern ANSI_COLOR = Pattern.compile("\\x1B\\[[0-9;]*m");
-    private static final String EXPECTED = "tung-player-wine-win64-ok\n";
+    private static final String WINE_MARKER = "tung-player-wine-win64-ok";
+    private static final String GLIBC_MARKER = "tung-player-glibc-errno-lzma-ok";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     @Override
@@ -104,20 +105,23 @@ public final class WineProbeActivity extends Activity {
             Files.copy(runtime.resolve("usr/lib/x86_64-linux-gnu/wine/x86_64-windows/zlib1.dll"),
                 system32.resolve("zlib1.dll"));
 
-            runOnUiThread(() -> status.setText("Đang kiểm tra trình nạp Wine…"));
+            runOnUiThread(() -> status.setText("Đang kiểm tra errno và thư viện x86-64…"));
+            String glibc = checkGlibc(runtime, session, host);
+
+            runOnUiThread(() -> status.setText(glibc + "\nĐang kiểm tra trình nạp Wine…"));
             Output version = run(runtime, session, host, wine, 15, "--version");
             if (version.exitCode != 0 || !version.stdout.startsWith("wine-")) {
-                return "Trình nạp Wine chưa đạt. " + version.describe();
+                return glibc + "\nTrình nạp Wine chưa đạt. " + version.describe();
             }
-            runOnUiThread(() -> status.setText("Đang khởi chạy mẫu Windows x64…"));
+            runOnUiThread(() -> status.setText(glibc + "\nĐang khởi chạy mẫu Windows x64…"));
             started = true;
             Output result = run(runtime, session, host, wine, 90, guest.toString());
-            if (result.exitCode == 0 && Arrays.asList(result.stdout.split("\n", -1)).contains(EXPECTED.trim())) {
-                return "Đạt: chương trình Windows x64 đã chạy và thoát mã 0."
+            if (result.passed(WINE_MARKER)) {
+                return glibc + "\nĐạt: chương trình Windows x64 đã chạy và thoát mã 0."
                     + "\n" + version.stdout.trim()
                     + (result.stderr.trim().isEmpty() ? "" : "\nChẩn đoán:\n" + result.stderr.trim());
             }
-            return "Trình nạp: " + version.stdout.trim() + "\nMẫu Windows chưa đạt. " + result.describe();
+            return glibc + "\nTrình nạp: " + version.stdout.trim() + "\nMẫu Windows chưa đạt. " + result.describe();
         } finally {
             try {
                 if (started && !Thread.currentThread().isInterrupted()) {
@@ -128,6 +132,23 @@ public final class WineProbeActivity extends Activity {
             } finally {
                 ProbeBundle.deleteTree(session);
             }
+        }
+    }
+
+    private String checkGlibc(Path runtime, Path session, Path host) throws InterruptedException {
+        Path fixture = session.resolve("glibc-errno-smoke-x64");
+        try (InputStream asset = getAssets().open("glibc-errno-smoke-x64")) {
+            Files.copy(asset, fixture);
+            if (!fixture.toFile().setExecutable(true, true)) {
+                throw new IOException("Không đặt được quyền cho tệp kiểm tra.");
+            }
+            Output result = run(runtime, session, host, fixture, 20);
+            if (result.passed(GLIBC_MARKER)) {
+                return "errno theo luồng, liblzma và libunwind: Đạt";
+            }
+            return "Kiểm tra glibc chưa đạt. " + result.describe();
+        } catch (IOException error) {
+            return "Kiểm tra glibc chưa đạt: " + error.getMessage();
         }
     }
 
@@ -156,12 +177,12 @@ public final class WineProbeActivity extends Activity {
         }
     }
 
-    private static Output run(Path runtime, Path session, Path host, Path guest, int seconds, String argument)
+    private static Output run(Path runtime, Path session, Path host, Path guest, int seconds, String... arguments)
         throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(4);
+        List<String> command = new ArrayList<>(2 + arguments.length);
         command.add(host.toString());
         command.add(guest.toString());
-        command.add(argument);
+        command.addAll(Arrays.asList(arguments));
         ProcessBuilder builder = new ProcessBuilder(command).directory(session.toFile());
         Map<String, String> env = builder.environment();
         env.clear();
@@ -177,6 +198,7 @@ public final class WineProbeActivity extends Activity {
         env.put("WINEDEBUG", "-all,err+module");
         env.put("BOX64_PATH", wineBin.toString());
         env.put("BOX64_LD_LIBRARY_PATH", runtime.resolve("usr/lib/x86_64-linux-gnu").toString());
+        env.put("BOX64_EMULATED_LIBS", "liblzma.so.5");
         env.put("BOX64_DYNAREC", "0");
         env.put("BOX64_LOG", "0");
         env.put("BOX64_NOBANNER", "1");
@@ -234,6 +256,10 @@ public final class WineProbeActivity extends Activity {
             this.exitCode = exitCode;
             this.stdout = stdout;
             this.stderr = stderr;
+        }
+
+        boolean passed(String marker) {
+            return exitCode == 0 && Arrays.asList(stdout.split("\n", -1)).contains(marker);
         }
 
         String describe() {

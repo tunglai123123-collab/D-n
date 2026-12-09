@@ -99,6 +99,7 @@ jobs:
           "$nm" --dynamic --defined-only "$binary" > runtime-report/box64-exports.txt
           grep -E ' [Tt] my___libc_init$' runtime-report/box64-exports.txt
           grep -E ' [Tt] my___libc_start_main$' runtime-report/box64-exports.txt
+          grep -E ' T my___errno_location$' runtime-report/box64-exports.txt
           sha256sum "$binary" > runtime-report/box64.sha256
           printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=28\n' \
             "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt

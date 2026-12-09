@@ -1,0 +1,31 @@
+--- a/src/wrapped/wrappedlibc.c
++++ b/src/wrapped/wrappedlibc.c
+@@ -623,6 +623,14 @@
+ }
+ 
+ // some my_XXX declare and defines
++#ifdef ANDROID
++// glibc guests use __errno_location; Bionic's errno macro returns host TLS.
++EXPORT int* my___errno_location(x64emu_t* emu)
++{
++    (void)emu;
++    return &errno;
++}
++#endif
+ int32_t my___libc_start_main(x64emu_t* emu, int (*main) (int, char * *, char * *),
+     int argc, char * * ubp_av, void (*init) (void), void (*fini) (void),
+     void (*rtld_fini) (void), void (* stack_end)); // implemented in x64run_private.c
+--- a/src/wrapped/wrappedlibc_private.h
++++ b/src/wrapped/wrappedlibc_private.h
+@@ -315,7 +315,11 @@
+ GOW(erand48_r, iFppp)
+ GOM(err, vFEipV)
+ //DATAB(errno, 
++#ifdef ANDROID
++GOM(__errno_location, pFEv)
++#else
+ GO(__errno_location, pFv)
++#endif
+ GOWM(error, vFEiipV)
+ GOWM(error_at_line, vFEiipupV)
+ //DATAB(error_message_count, 4)
