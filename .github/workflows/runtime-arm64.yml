@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/runtime-arm64.yml'
+      - 'engine-windows/patches/box64-bionic-pthread.patch'
 
 permissions:
   contents: read
@@ -19,6 +20,11 @@ jobs:
       SDK_NDK_VERSION: 28.2.13676358
       SDK_CMAKE_VERSION: 3.22.1
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tung-player
+          persist-credentials: false
+
       - uses: actions/checkout@v4
         with:
           repository: ptitSeb/box64
@@ -36,6 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
+          patch="$PWD/tung-player/engine-windows/patches/box64-bionic-pthread.patch"
+          git -C upstream-box64 apply --check "$patch"
+          git -C upstream-box64 apply "$patch"
           cmake="${ANDROID_HOME:?}/cmake/$SDK_CMAKE_VERSION/bin/cmake"
           ninja="$ANDROID_HOME/cmake/$SDK_CMAKE_VERSION/bin/ninja"
           ndk="$ANDROID_HOME/ndk/$SDK_NDK_VERSION"
@@ -44,7 +53,7 @@ jobs:
             "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
             -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON \
-            -DANDROID=ON -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
+            -DANDROID=ON -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF -DNOLOADADDR=ON
           "$cmake" --build box64-build --target box64 --parallel 2
 
       - name: Validate Android ELF with no host execution
@@ -55,13 +64,13 @@ jobs:
           readelf="$ANDROID_HOME/ndk/$SDK_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           binary=box64-build/box64
           mkdir -p runtime-report
-          "$readelf" --file-header --program-headers --dynamic --wide "$binary" > runtime-report/box64-elf.txt
+          "$readelf" --file-header --program-headers --dynamic --version-info --wide "$binary" > runtime-report/box64-elf.txt
           grep -Eq 'Class:[[:space:]]+ELF64' runtime-report/box64-elf.txt
           grep -Eq 'Type:[[:space:]]+DYN' runtime-report/box64-elf.txt
           grep -Eq 'Machine:[[:space:]]+AArch64' runtime-report/box64-elf.txt
           grep -F 'Requesting program interpreter: /system/bin/linker64]' runtime-report/box64-elf.txt
-          if grep -Eq '\((RPATH|RUNPATH)\)' runtime-report/box64-elf.txt; then
-            echo 'Unexpected RPATH or RUNPATH' >&2
+          if grep -Eq '\((RPATH|RUNPATH)\)|GLIBC_' runtime-report/box64-elf.txt; then
+            echo 'Unexpected search path or glibc symbol dependency' >&2
             exit 1
           fi
           python3 - <<'PY'
@@ -77,6 +86,7 @@ jobs:
           printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=26\n' \
             "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt
           cp upstream-box64/LICENSE runtime-report/BOX64-LICENSE.txt
+          cp tung-player/engine-windows/patches/box64-bionic-pthread.patch runtime-report/
 
       - uses: actions/upload-artifact@v4
         with:
