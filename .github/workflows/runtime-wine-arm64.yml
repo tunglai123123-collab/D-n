@@ -111,6 +111,13 @@ jobs:
           server=wine-root/usr/lib/wine/wineserver64
           test -x "$server"
           readelf -h "$server" | grep -F 'X86-64'
+          # Ubuntu Wine tries its sibling wineserver before consulting WINESERVER.
+          # Retain the original package wrapper for audit, then route the staged
+          # name directly to the executable already verified above.
+          wrapper=wine-root/usr/lib/wine/wineserver
+          mv "$wrapper" wine-apt/wineserver-ubuntu-wrapper
+          ln -s wineserver64 "$wrapper"
+          test "$(readlink -f "$wrapper")" = "$(realpath "$server")"
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
