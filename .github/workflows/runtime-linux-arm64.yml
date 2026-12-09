@@ -1,0 +1,99 @@
+name: Box64 Linux ARM64 translation smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-linux-arm64.yml'
+      - 'engine-windows/fixtures/box64-guest-smoke-x64.S'
+
+permissions:
+  contents: read
+
+jobs:
+  build-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the local x86-64 fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-guest
+          as --64 engine-windows/fixtures/box64-guest-smoke-x64.S -o smoke-guest.o
+          ld -m elf_x86_64 -static -nostdlib -o smoke-guest/guest-x64 smoke-guest.o
+          readelf -h smoke-guest/guest-x64 | grep -F 'X86-64'
+          if readelf -lW smoke-guest/guest-x64 | grep -F 'INTERP'; then
+            echo 'Guest unexpectedly contains a dynamic loader' >&2
+            exit 1
+          fi
+          (cd smoke-guest && sha256sum guest-x64 > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box64-local-test-guest
+          path: smoke-guest/
+          if-no-files-found: error
+          retention-days: 1
+
+  translate-on-arm64:
+    needs: build-guest
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      BOX64_REVISION: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+      BOX64_LOG: '0'
+      BOX64_NOBANNER: '1'
+      BOX64_DYNAREC: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
+          path: upstream-box64
+          persist-credentials: false
+
+      - name: Build Box64 on Linux ARM64 with glibc
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
+          cmake -S upstream-box64 -B box64-linux -DCMAKE_BUILD_TYPE=Release \
+            -DARM64=ON -DARM_DYNAREC=ON -DNOLOADADDR=ON \
+            -DANDROID=OFF -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
+          cmake --build box64-linux --target box64 --parallel 2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: box64-local-test-guest
+          path: smoke-guest
+
+      - name: Execute the project-built guest through Box64
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd smoke-guest && sha256sum --check SHA256SUMS)
+          chmod u+x smoke-guest/guest-x64
+          mkdir -p runtime-report
+          readelf -hldW box64-linux/box64 > runtime-report/box64-linux-elf.txt
+          "$PWD/box64-linux/box64" -v > runtime-report/box64-version.txt 2>&1
+          timeout 15s "$PWD/box64-linux/box64" "$PWD/smoke-guest/guest-x64" \
+            > runtime-report/guest-output.txt 2> runtime-report/guest-stderr.txt
+          printf 'tung-player-box64-smoke-ok\n' | cmp - runtime-report/guest-output.txt
+          printf 'source=%s\nplatform=linux-aarch64-glibc\nguest=linux-x86_64\nexit=0\n' \
+            "$BOX64_REVISION" > runtime-report/result.txt
+          cp upstream-box64/LICENSE runtime-report/BOX64-LICENSE.txt
+          sha256sum box64-linux/box64 > runtime-report/box64-linux.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: box64-linux-arm64-report
+          path: runtime-report/
+          if-no-files-found: error
+          retention-days: 7
