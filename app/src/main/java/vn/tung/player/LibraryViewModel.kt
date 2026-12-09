@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import vn.tung.player.library.GameExecutable
 import vn.tung.player.library.GameRepository
 import vn.tung.player.library.LibraryEntry
 
@@ -43,6 +44,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun rename(uri: String, name: String) = updateLibrary("Không thể đổi tên game.") {
         repository.rename(uri, name)
     }
+
+    fun selectExecutable(uri: String, executable: GameExecutable) =
+        updateLibrary("Không lưu được tệp chạy. Hãy kiểm tra lại quyền đọc thư mục.") {
+            repository.selectExecutable(uri, executable)
+        }
 
     fun remove(uri: String) = updateLibrary("Không thể cập nhật thư viện. Hãy tải lại để kiểm tra.") {
         repository.remove(uri)

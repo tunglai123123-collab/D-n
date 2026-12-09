@@ -3,3 +3,4 @@ dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_P
 rootProject.name = "TungPlayer"
 include(":app")
 include(":game-library")
+include(":engine-windows")

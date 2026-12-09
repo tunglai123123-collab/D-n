@@ -1,5 +1,6 @@
 package vn.tung.player
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -40,6 +41,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,8 +52,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import vn.tung.player.library.FolderAccess
+import vn.tung.player.library.GameExecutable
 import vn.tung.player.library.LibraryEntry
+import vn.tung.player.windows.WindowsFolderInspector
+import vn.tung.player.windows.WindowsFolderReport
+import vn.tung.player.windows.WindowsArchitecture
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +140,7 @@ private fun LibraryScreen(library: LibraryViewModel) {
                     entry = entry,
                     enabled = !state.busy,
                     rename = { library.rename(entry.game.uri, it) },
+                    selectExecutable = { library.selectExecutable(entry.game.uri, it) },
                     remove = {
                         library.remove(entry.game.uri)
                         selected = null
@@ -205,6 +215,7 @@ private fun GameDetails(
     entry: LibraryEntry,
     enabled: Boolean,
     rename: (String) -> Unit,
+    selectExecutable: (GameExecutable) -> Unit,
     remove: () -> Unit,
     reconnect: () -> Unit,
 ) {
@@ -218,7 +229,10 @@ private fun GameDetails(
     ) {
         Text(entry.game.name, style = MaterialTheme.typography.headlineMedium)
         Text(accessLabel(entry.access))
-        Text("Runtime Windows đang chờ tích hợp.")
+        Text("Chưa có runtime Windows để chạy game.")
+        if (entry.access == FolderAccess.AVAILABLE) {
+            WindowsInspection(entry.game.uri, entry.game.executable, enabled, selectExecutable)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = enabled,
@@ -262,6 +276,71 @@ private fun GameDetails(
             },
             dismissButton = { TextButton(onClick = { removing = false }) { Text("Hủy") } },
         )
+    }
+}
+
+@Composable
+private fun WindowsInspection(
+    uri: String,
+    selected: GameExecutable?,
+    enabled: Boolean,
+    selectExecutable: (GameExecutable) -> Unit,
+) {
+    val resolver = LocalContext.current.contentResolver
+    val inspector = remember(resolver) { WindowsFolderInspector(resolver) }
+    val scope = rememberCoroutineScope()
+    var report by remember(uri) { mutableStateOf<WindowsFolderReport?>(null) }
+    var checking by remember(uri) { mutableStateOf(false) }
+    var failed by remember(uri) { mutableStateOf(false) }
+
+    selected?.let { Text("Tệp chạy đã chọn: ${it.displayName}") }
+    TextButton(
+        enabled = enabled && !checking,
+        onClick = {
+            checking = true
+            failed = false
+            report = null
+            scope.launch {
+                try {
+                    report = inspector.inspect(Uri.parse(uri))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                } finally {
+                    checking = false
+                }
+            }
+        },
+    ) {
+        Text(if (checking) "Đang kiểm tra…" else "Tìm tệp chạy Windows")
+    }
+    if (failed) Text("Không đọc được thư mục. Hãy kiểm tra lại quyền truy cập.")
+    report?.let { result ->
+        if (result.executables.isEmpty()) {
+            Text("Chưa nhận diện được tệp .exe Windows ở cấp thư mục này.")
+        } else {
+            Text("Tệp chạy Windows", style = MaterialTheme.typography.titleMedium)
+            result.executables.forEach { executable ->
+                val architecture = when (executable.architecture) {
+                    WindowsArchitecture.X86 -> "x86"
+                    WindowsArchitecture.X64 -> "x64"
+                    WindowsArchitecture.ARM64 -> "ARM64"
+                    WindowsArchitecture.UNSUPPORTED -> "Kiến trúc chưa nhận diện"
+                }
+                Column {
+                    val layout = if (executable.unityLayout) " · Có thư mục dữ liệu Unity" else ""
+                    Text("${executable.name} · $architecture$layout")
+                    if (executable.documentId != selected?.documentId) {
+                        TextButton(
+                            enabled = enabled,
+                            onClick = { selectExecutable(GameExecutable(executable.documentId, executable.name)) },
+                        ) { Text("Chọn tệp này") }
+                    }
+                }
+            }
+        }
+        if (result.incomplete) Text("Kết quả có thể thiếu do giới hạn quét hoặc lỗi đọc tệp.")
     }
 }
 

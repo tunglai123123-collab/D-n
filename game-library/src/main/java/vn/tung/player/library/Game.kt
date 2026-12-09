@@ -7,10 +7,13 @@ data class GraphicsProfile(
     val adaptive: Boolean = true,
 )
 
+data class GameExecutable(val documentId: String, val displayName: String)
+
 data class Game(
     val uri: String,
     val name: String,
     val graphics: GraphicsProfile = GraphicsProfile(),
+    val executable: GameExecutable? = null,
 )
 
 enum class FolderAccess { AVAILABLE, NEEDS_PERMISSION, UNAVAILABLE }

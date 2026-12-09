@@ -25,6 +25,14 @@ class GameCodecTest {
         assertEquals(listOf(Game(uri, "Game")), decodeGames("""[{"uri":"$uri","name":"Game"}]"""))
     }
 
+    @Test
+    fun preservesSelectedExecutableAcrossSaveAndLoad() {
+        val executable = GameExecutable("primary:Games/Sample/Game.exe", "Game.exe")
+        val games = listOf(Game(uri, "Game", executable = executable))
+
+        assertEquals(games, decodeGames(encodeGames(games)))
+    }
+
     @Test(expected = JSONException::class)
     fun rejectsIncompleteLegacyData() {
         decodeGames("""[{"uri":"$uri"}]""")

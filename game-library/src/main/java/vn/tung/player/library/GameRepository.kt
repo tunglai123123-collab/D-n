@@ -65,7 +65,11 @@ class GameRepository internal constructor(
             require(replacement == original || games.none { it.uri == replacement })
             takeReadableFolder(uri)
             val updated = games.map { game ->
-                if (game.uri == original) game.copy(uri = replacement) else game
+                if (game.uri == original && replacement != original) {
+                    game.copy(uri = replacement, executable = null)
+                } else {
+                    game
+                }
             }
             if (replacement == original) {
                 saveGames(updated, acquired = uri)
@@ -84,6 +88,20 @@ class GameRepository internal constructor(
         saveGames(updated)
         entries(updated)
     }
+
+    suspend fun selectExecutable(uri: String, executable: GameExecutable): List<LibraryEntry> =
+        libraryTransaction {
+            require(executable.documentId.isNotBlank() && executable.documentId.length <= 4096)
+            require(executable.displayName.endsWith(".exe", ignoreCase = true))
+            require(executable.displayName.length <= 255 && executable.displayName.none(Char::isISOControl))
+            val games = readGames()
+            require(games.any { it.uri == uri } && hasReadGrant(Uri.parse(uri)))
+            val updated = games.map { game ->
+                if (game.uri == uri) game.copy(executable = executable) else game
+            }
+            saveGames(updated)
+            entries(updated)
+        }
 
     suspend fun remove(uri: String): List<LibraryEntry> = libraryTransaction {
         val updated = readGames().filterNot { it.uri == uri }
@@ -218,6 +236,9 @@ internal fun decodeGames(source: String): List<Game> {
         Game(
             uri = item.getString("uri"),
             name = item.getString("name"),
+            executable = item.optJSONObject("executable")?.let {
+                GameExecutable(it.getString("documentId"), it.getString("displayName"))
+            },
             graphics = GraphicsProfile(
                 backend = item.optString("driver", "DXVK"),
                 fps = item.optString("fps", "60"),
@@ -238,6 +259,9 @@ internal fun encodeGames(games: List<Game>): String = JSONArray().apply {
             .put("driver", game.graphics.backend)
             .put("fps", game.graphics.fps)
             .put("resolution", game.graphics.resolution)
-            .put("adaptive", game.graphics.adaptive))
+            .put("adaptive", game.graphics.adaptive)
+            .put("executable", game.executable?.let {
+                JSONObject().put("documentId", it.documentId).put("displayName", it.displayName)
+            }))
     }
 }.toString()
