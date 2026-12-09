@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/runtime-arm64.yml'
       - 'engine-windows/patches/box64-bionic-pthread.patch'
+      - 'engine-windows/probe/**'
+      - 'engine-windows/fixtures/box64-guest-smoke-x64.S'
 
 permissions:
   contents: read
@@ -14,7 +16,7 @@ permissions:
 jobs:
   box64-android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       BOX64_REVISION: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
       SDK_NDK_VERSION: 28.2.13676358
@@ -32,12 +34,17 @@ jobs:
           path: upstream-box64
           persist-credentials: false
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Prepare Android native toolchain
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools ndk;28.2.13676358 cmake;3.22.1'
+          packages: 'platform-tools ndk;28.2.13676358 cmake;3.22.1 platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
 
-      - name: Build Box64 from source for Android 26
+      - name: Build Box64 from source for Android 28
         shell: bash
         run: |
           set -euo pipefail
@@ -51,7 +58,7 @@ jobs:
           "$cmake" -S upstream-box64 -B box64-build -G Ninja \
             "-DCMAKE_MAKE_PROGRAM=$ninja" \
             "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
             -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON \
             -DANDROID=ON -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF -DNOLOADADDR=ON
           "$cmake" --build box64-build --target box64 --parallel 2
@@ -83,7 +90,7 @@ jobs:
               assert (int(segment[1], 0) - int(segment[2], 0)) % 0x4000 == 0, "Misaligned LOAD segment"
           PY
           sha256sum "$binary" > runtime-report/box64.sha256
-          printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=26\n' \
+          printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=28\n' \
             "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt
           cp upstream-box64/LICENSE runtime-report/BOX64-LICENSE.txt
           cp tung-player/engine-windows/patches/box64-bionic-pthread.patch runtime-report/
@@ -92,5 +99,66 @@ jobs:
         with:
           name: box64-android-arm64-report
           path: runtime-report/
+          if-no-files-found: error
+          retention-days: 7
+
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+
+      - name: Package a standalone on-device runtime check
+        shell: bash
+        run: |
+          set -euo pipefail
+          input="$PWD/tung-player/engine-windows/probe/build/box64-probe"
+          mkdir -p "$input/jniLibs/arm64-v8a" "$input/assets" probe-output
+          cp box64-build/box64 "$input/jniLibs/arm64-v8a/libtung_box64_probe.so"
+          cp upstream-box64/LICENSE "$input/assets/BOX64-LICENSE.txt"
+          as --64 tung-player/engine-windows/fixtures/box64-guest-smoke-x64.S -o probe-output/guest-x64.o
+          ld -m elf_x86_64 -static -nostdlib -o "$input/assets/guest-x64" probe-output/guest-x64.o
+          (cd tung-player && gradle --no-daemon -Pbox64Probe=true :runtime-probe:assembleDebug)
+          shopt -s nullglob
+          apks=(tung-player/engine-windows/probe/build/outputs/apk/debug/*.apk)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" probe-output/tung-player-runtime-check.apk
+
+      - name: Verify the runtime check APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=probe-output/tung-player-runtime-check.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > probe-output/badging.txt
+          grep -F "package: name='vn.tung.player.runtimeprobe'" probe-output/badging.txt
+          grep -F "sdkVersion:'28'" probe-output/badging.txt
+          grep -F "native-code: 'arm64-v8a'" probe-output/badging.txt
+          python3 - <<'PYBLOCK'
+          import hashlib
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          root = Path("tung-player/engine-windows/probe/build/box64-probe")
+          expected = {
+              "lib/arm64-v8a/libtung_box64_probe.so": root / "jniLibs/arm64-v8a/libtung_box64_probe.so",
+              "assets/guest-x64": root / "assets/guest-x64",
+              "assets/BOX64-LICENSE.txt": root / "assets/BOX64-LICENSE.txt",
+          }
+          with ZipFile("probe-output/tung-player-runtime-check.apk") as package:
+              assert package.testzip() is None, "APK ZIP CRC mismatch"
+              for entry, source in expected.items():
+                  assert package.namelist().count(entry) == 1, entry
+                  assert hashlib.sha256(package.read(entry)).digest() == hashlib.sha256(source.read_bytes()).digest(), entry
+          PYBLOCK
+          (cd probe-output && sha256sum tung-player-runtime-check.apk > tung-player-runtime-check.apk.sha256)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tung-player-runtime-check-android
+          path: |
+            probe-output/tung-player-runtime-check.apk
+            probe-output/tung-player-runtime-check.apk.sha256
           if-no-files-found: error
           retention-days: 7

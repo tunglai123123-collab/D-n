@@ -4,3 +4,7 @@ rootProject.name = "TungPlayer"
 include(":app")
 include(":game-library")
 include(":engine-windows")
+if (providers.gradleProperty("box64Probe").orNull == "true") {
+    include(":runtime-probe")
+    project(":runtime-probe").projectDir = file("engine-windows/probe")
+}
