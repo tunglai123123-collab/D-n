@@ -14,3 +14,4 @@ GitHub Actions chạy unit test của engine Windows và thư viện trước kh
 - [Dựng Preview và Wine Check](BUILD_GUIDE.md)
 - [Nguồn gốc và giấy phép runtime](THIRD_PARTY_LICENSES.md)
 - [Kết quả và ma trận kiểm thử](TEST_REPORT.md)
+- [Trạng thái và công việc tiếp theo](PROJECT_STATUS.md)
