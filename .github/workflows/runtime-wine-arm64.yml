@@ -76,8 +76,17 @@ jobs:
           name: tung-player-project-built-win64-fixture
           path: smoke-guest
 
-      - name: Build the ARM64 Box64 host
+      - uses: actions/cache@v4
         if: matrix.mode == 'box64'
+        id: box64-build-cache
+        with:
+          path: |
+            box64-linux/box64
+            box64-linux/box64.sha256
+          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-release-dynarec-v1
+
+      - name: Build the ARM64 Box64 host
+        if: matrix.mode == 'box64' && steps.box64-build-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -87,6 +96,15 @@ jobs:
             -DARM64=ON -DARM_DYNAREC=ON -DNOLOADADDR=ON \
             -DANDROID=OFF -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
           cmake --build box64-linux --target box64 --parallel 3
+          (cd box64-linux && sha256sum box64 > box64.sha256)
+
+      - name: Verify the ARM64 Box64 executable
+        if: matrix.mode == 'box64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd box64-linux && sha256sum -c box64.sha256)
+          readelf -h box64-linux/box64 | grep -F AArch64
 
       - name: Stage official Ubuntu Wine packages without installing them
         shell: bash
@@ -168,7 +186,7 @@ jobs:
           # The distro's wineserver shell wrapper searches system paths.
           export WINESERVER="$root/usr/lib/wine/wineserver64"
           unset WINEDLLPATH
-          export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml='
+          export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml=;zlib1=n'
           export WINEDEBUG=-all,+loaddll,err+module
           export BOX64_LD_LIBRARY_PATH="$root/usr/lib/x86_64-linux-gnu:$root/lib/x86_64-linux-gnu"
           export BOX64_PATH="$root/usr/lib/wine"
@@ -200,11 +218,14 @@ jobs:
           display_number="$(cat wine-state/display-number)"
           [[ "$display_number" =~ ^[0-9]+$ ]]
           export DISPLAY=":$display_number"
+          pe_dir="$root/usr/lib/x86_64-linux-gnu/wine/x86_64-windows"
+          system32="$WINEPREFIX/drive_c/windows/system32"
+          install -D -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
           timeout 90s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
 
-          pe_dir="$root/usr/lib/x86_64-linux-gnu/wine/x86_64-windows"
+          install -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
           for image in ntdll.dll kernelbase.dll kernel32.dll user32.dll; do
             file "$pe_dir/$image"
             test -e "$WINEPREFIX/drive_c/windows/system32/$image"
