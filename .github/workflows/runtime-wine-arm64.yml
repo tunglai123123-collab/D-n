@@ -108,7 +108,9 @@ jobs:
             done
           ) > wine-report/wine-packages.txt
           test -x wine-root/usr/lib/wine/wine64
-          test -x wine-root/usr/lib/wine/wineserver
+          server=wine-root/usr/lib/wine/wineserver64
+          test -x "$server"
+          readelf -h "$server" | grep -F 'X86-64'
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
@@ -129,7 +131,8 @@ jobs:
           export WINEPREFIX="$PWD/wine-state/prefix"
           export WINEARCH=win64
           export WINELOADER="$root/usr/lib/wine/wine64"
-          export WINESERVER="$root/usr/lib/wine/wineserver"
+          # The distro's wineserver shell wrapper searches system paths.
+          export WINESERVER="$root/usr/lib/wine/wineserver64"
           wine_modules="$root/usr/lib/x86_64-linux-gnu/wine"
           export WINEDLLPATH="$wine_modules/x86_64-unix:$wine_modules"
           export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree,mshtml='
