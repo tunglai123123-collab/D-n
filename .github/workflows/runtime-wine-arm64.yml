@@ -115,11 +115,15 @@ jobs:
               wine64:amd64 libwine:amd64 libc6:amd64 libgcc-s1:amd64 libstdc++6:amd64 \
               libunwind8:amd64 liblzma5:amd64 libfreetype6:amd64 libpng16-16t64:amd64 \
               zlib1g:amd64 libbrotli1:amd64 libbz2-1.0:amd64 libfontconfig1:amd64 libexpat1:amd64 \
-              libx11-6:amd64 libxcb1:amd64 libxau6:amd64 libxdmcp6:amd64 libxext6:amd64
+              libx11-6:amd64 libxcb1:amd64 libxau6:amd64 libxdmcp6:amd64 libxext6:amd64 libz-mingw-w64
             sha256sum ./*.deb > ../../wine-report/wine-debs.sha256
             for package in ./*.deb; do
               dpkg-deb -f "$package" Package Version Architecture
-              test "$(dpkg-deb -f "$package" Architecture)" = amd64
+              architecture="$(dpkg-deb -f "$package" Architecture)"
+              if [[ "$architecture" != amd64 ]]; then
+                test "$architecture" = all
+                test "$(dpkg-deb -f "$package" Package)" = libz-mingw-w64
+              fi
               dpkg-deb -x "$package" ../../wine-root
             done
           ) 2>&1 | tee wine-report/wine-packages.txt
@@ -137,6 +141,13 @@ jobs:
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
+          zlib="$(find wine-root/usr -path '*/x86_64-w64-mingw32/*' -name zlib1.dll -type f -print -quit)"
+          test -n "$zlib"
+          file "$zlib" | grep -E 'PE32\+.*x86-64'
+          dll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-windows/zlib1.dll
+          if [[ -L "$dll" ]]; then mv "$dll" wine-apt/zlib1-distribution-link; fi
+          if [[ ! -f "$dll" ]]; then cp "$zlib" "$dll"; fi
+          test -f "$dll"
 
       - name: Show and accept the Win64 dialog through Wine and Box64
         shell: bash
