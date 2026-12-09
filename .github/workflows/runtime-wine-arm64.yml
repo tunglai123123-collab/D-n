@@ -95,9 +95,11 @@ jobs:
           install -d wine-apt/lists/partial wine-apt/cache/archives/partial wine-apt/debs wine-root wine-report
           apt_root="$PWD/wine-apt"
           printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' > "$apt_root/sources.list"
+          : > "$apt_root/status"
           options=(
             -o "Dir::Etc::sourcelist=$apt_root/sources.list"
             -o Dir::Etc::sourceparts=-
+            -o "Dir::State::status=$apt_root/status"
             -o "Dir::State::lists=$apt_root/lists"
             -o "Dir::Cache=$apt_root/cache"
             -o APT::Architecture=amd64
@@ -120,7 +122,7 @@ jobs:
               test "$(dpkg-deb -f "$package" Architecture)" = amd64
               dpkg-deb -x "$package" ../../wine-root
             done
-          ) > wine-report/wine-packages.txt
+          ) 2>&1 | tee wine-report/wine-packages.txt
           test -x wine-root/usr/lib/wine/wine64
           server=wine-root/usr/lib/wine/wineserver64
           test -x "$server"
