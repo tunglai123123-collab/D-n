@@ -2,7 +2,7 @@
 
 ## Ca đối chứng CIRCLEMATE trên Find N3
 
-**Trạng thái:** chờ một lượt chạy trên thiết bị thật. Video và kết quả từ GVNVH18 Player ghi nhận được lỗi nhấp nháy, chưa xác định cấu hình có hiệu lực trong Winlator chính thức.
+**Lượt A, 10/12/2026:** sau hướng dẫn thử trên Winlator 11.2 chính thức, người dùng báo CIRCLEMATE vẫn nhấp nháy. Phiên bản và cấu hình thực tế, cảnh xuất hiện lỗi và kết quả chạm chưa được báo lại. Ghi nhận hiện tượng để so sánh trên cùng container.
 
 1. Dùng Winlator 11.2 chính thức. Tạo container riêng với màn hình ảo `1280 × 720`. Dùng `Turnip 26.2.0`, `DXVK 2.4.1` và `Box64 0.4.4` nếu các phiên bản này hiện trong ứng dụng. Giữ preset Box64 và các tùy chọn khác ở mặc định. Nếu ứng dụng hiển thị phiên bản khác, ghi giá trị thực tế. [Bản phát hành](https://github.com/brunodev85/winlator/releases/tag/v11.2.0)
 2. Trong **Drives**, chỉ ánh xạ thư mục chứa bản CIRCLEMATE dùng để thử. Mở **Containers → Run**, rồi mở tệp EXE của game từ ổ đã ánh xạ. Dùng cùng bản game và màn hình vật lý qua các lượt so sánh.
@@ -12,7 +12,7 @@ Mẫu kết quả một dòng
 
 > Android … | Wine … | Turnip … | DXVK … | Box64 … | màn hình ngoài/trong … | tới … | chạm được/không/không đo được | nhấp nháy có/không/không đo được
 
-Nếu vào cảnh và chạm được, dùng chính cấu hình và cảnh đó để so với Tung Player. Nếu còn nhấp nháy, dùng kết quả làm mốc A/B, mỗi lượt chỉ đổi một thông số. Nếu chưa vào cảnh, xác định điểm dừng trước khi chọn cấu hình tích hợp.
+**Lượt B, giới hạn khung hình:** thoát game. Trong container của lượt A, mở **Edit → DX Wrapper → DXVK configuration → Frame Rate** và đổi sang `30`. Nếu lượt A đã đặt `30`, dùng `60` cho lượt B. Giữ phiên bản DXVK, Turnip, kích thước màn hình ảo và màn hình vật lý như lượt A. Lưu, chạy lại và quan sát cùng cảnh trong 60 giây. Ghi `hết`, `giảm`, `vẫn như cũ` hoặc `tăng`. Nếu game dừng trước cảnh, ghi điểm dừng. Winlator ghi tùy chọn này thành `dxgi.maxFrameRate` cho DXGI, gồm Direct3D 11. Mức nhấp nháy thay đổi là dấu hiệu để tiếp tục kiểm tra nhịp khung hình. [Cấu hình Winlator](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/contentdialog/DXVKConfigDialog.java#L86-L101) · [Cấu hình DXVK 2.4.1](https://github.com/doitsujin/dxvk/blob/v2.4.1/dxvk.conf)
 
 CI ngày 10/12/2026 xác minh SHA-256 của APK chính thức và thấy các asset mang tên Turnip 26.2.0, Box64 0.4.4, DXVK 2.4.1 và DXVK 1.10.3. Mã nguồn được ghim theo tag đặt mặc định Turnip 26.1.0 và Box64 0.4.0. Vì vậy bản ghi đối chứng dùng phiên bản trên thiết bị. Báo cáo CI chỉ kiểm tra danh mục nội dung đóng gói. [Danh mục APK](https://github.com/tunglai123123-collab/D-n/actions/runs/48459882372/artifacts/16360232678) · [Phiên bản trong mã nguồn](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/core/DefaultVersion.java)
 

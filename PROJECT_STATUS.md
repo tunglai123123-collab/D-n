@@ -1,6 +1,6 @@
 # Trạng thái Tung Player
 
-**Mốc đang chờ:** chạy CIRCLEMATE một lượt trên OPPO Find N3 bằng Winlator 11.2 chính thức. Cần xác nhận game vào cảnh chơi, nhận chạm và ghi nhận nhấp nháy với cấu hình thực tế. Kết quả sẽ quyết định cấu hình đầu tiên đưa vào Tung Player. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+**Mốc đang chờ:** người dùng báo CIRCLEMATE vẫn nhấp nháy sau hướng dẫn chạy đối chứng trên Find N3. Lượt so sánh tiếp theo chỉ đổi giới hạn khung hình DXVK. Cần đối chiếu cùng cảnh với cấu hình thực tế trước khi chọn cấu hình đồ họa cho Tung Player. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
 
 | Mốc | Kết quả |
 | --- | --- |
