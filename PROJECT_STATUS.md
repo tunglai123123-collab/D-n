@@ -1,5 +1,7 @@
 # Trạng thái Tung Player
 
+**Mốc đang chờ:** chạy CIRCLEMATE một lượt trên OPPO Find N3 bằng Winlator 11.2 chính thức. Cần xác nhận game vào cảnh chơi, nhận chạm và ghi nhận nhấp nháy với cấu hình thực tế. Kết quả sẽ quyết định cấu hình đầu tiên đưa vào Tung Player. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+
 | Mốc | Kết quả |
 | --- | --- |
 | Preview và thư viện SAF | Dựng APK debug và chạy unit test nhận dạng PE, thư viện. Chưa tích hợp đường chạy game Windows. |
@@ -11,7 +13,7 @@
 | Runtime mới dựa trên kiến trúc Winlator | Ghim Winlator 11.2 theo tag phát hành. Launcher glibc chạy Wine, tiến trình con, cửa sổ và mẫu Win64 dòng lệnh trên Linux ARM64. JNI X11 và launcher Android đã dựng được cho ARM64. |
 | Khởi chạy dưới target SDK 35 | Đã dựng gói instrumentation dùng `PackagedGlibcHost`. Runner không có KVM và emulator phần mềm chưa hoàn tất khởi động. Chưa có kết quả chạy launcher trong Android. |
 | Win64 mẫu trên Linux ARM64 | Đã chạy console và cửa sổ có pixel, nhận Enter qua Wine Ubuntu Noble và Box64 interpreter. X11 đi qua socket abstract. Kiểm tra `wineserver -w` đạt. |
-| Tung Player chơi được CIRCLEMATE | Chưa xác minh. Còn mốc Wine console trên Android, XServer/Surface/input, sau đó mới đo DXVK/Turnip và gập/mở màn hình. |
+| Tung Player chơi được CIRCLEMATE | Chưa có kết quả. Chờ cấu hình đối chứng trên Find N3 để tích hợp và thử cùng cảnh qua SAF, runtime, Surface và thao tác chạm. |
 
 Thay đổi của runtime mới nằm ở `engine-windows/src/main/cpp`, `PackagedGlibcHost.java`, bản vá X11, fixture và workflow. CI dùng Wine Ubuntu và Box64 đã ghim cho ca Linux. Xem kết quả theo run và giới hạn của từng phép thử trong [TEST_REPORT.md](TEST_REPORT.md). Tài liệu [WINDOWS_RUNTIME.md](WINDOWS_RUNTIME.md) ghi phương án hiển thị và [BUILD_GUIDE.md](BUILD_GUIDE.md) ghi cách dùng workflow.
 

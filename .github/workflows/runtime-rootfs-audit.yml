@@ -1,4 +1,4 @@
-name: Audit Winlator 11.2 rootfs metadata
+name: Audit Winlator 11.2 release files
 
 on:
   workflow_dispatch:
@@ -15,6 +15,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Verify the official APK digest and list runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-input runtime-report
+          apk=runtime-input/Winlator_11.2.apk
+          url=https://github.com/brunodev85/winlator/releases/download/v11.2.0/Winlator_11.2.apk
+          digest=ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100a
+          curl --fail --silent --show-error --location --proto '=https' \
+            --proto-redir '=https' --max-time 180 --max-filesize 157549075 --output "$apk" "$url"
+          printf '%s  %s\n' "$digest" "$apk" | sha256sum --check --strict
+          python3 - "$apk" "$url" "$digest" <<'PY' | tee runtime-report/official-apk-assets.json
+          import json
+          import sys
+          from zipfile import ZipFile
+
+          apk, url, digest = sys.argv[1:]
+          prefixes = ('assets/box64/', 'assets/dxwrapper/', 'assets/graphics_driver/')
+          with ZipFile(apk) as bundle:
+              archives = sorted(
+                  (entry.filename, entry.file_size)
+                  for entry in bundle.infolist()
+                  if entry.filename.startswith(prefixes) and entry.filename.endswith('.tzst')
+              )
+          if not archives:
+              raise SystemExit('No runtime archives found in the pinned APK')
+          print(json.dumps({'url': url, 'sha256': digest, 'archives': dict(archives)}, indent=2))
+          PY
 
       - name: Read the release's two archives as inert data
         shell: bash

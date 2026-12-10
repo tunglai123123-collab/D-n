@@ -1,5 +1,21 @@
 # Kiểm thử Tung Player 0.2.0
 
+## Ca đối chứng CIRCLEMATE trên Find N3
+
+**Trạng thái:** chờ một lượt chạy trên thiết bị thật. Video và kết quả từ GVNVH18 Player ghi nhận được lỗi nhấp nháy, chưa xác định cấu hình có hiệu lực trong Winlator chính thức.
+
+1. Dùng Winlator 11.2 chính thức. Tạo container riêng với màn hình ảo `1280 × 720`, chọn `Turnip` và `DXVK`. Giữ phiên bản, preset Box64 và các tùy chọn còn lại ở mặc định. Ghi lại phiên bản thực tế hiển thị trong container. Ghi chú phát hành nêu Turnip 26.2.0, còn mã nguồn ứng dụng được ghim đặt mặc định 26.1.0. [Bản phát hành](https://github.com/brunodev85/winlator/releases/tag/v11.2.0) · [Phiên bản trong mã nguồn](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/core/DefaultVersion.java)
+2. Trong **Drives**, chỉ ánh xạ thư mục chứa bản CIRCLEMATE dùng để thử. Mở **Containers → Run**, rồi mở tệp EXE của game từ ổ đã ánh xạ. Dùng cùng bản game và màn hình vật lý qua các lượt so sánh.
+3. Vào cảnh chơi đầu tiên có thao tác, chạm một lần và quan sát trong 60 giây. Ghi tên cảnh, kết quả chạm và nhấp nháy. Nếu dừng ở logo, menu hoặc lỗi, ghi đúng điểm dừng. Báo `không đo được` cho mục chưa tới.
+
+Mẫu kết quả một dòng
+
+> Android … | Wine … | Turnip … | DXVK … | Box64 … | màn hình ngoài/trong … | tới … | chạm được/không/không đo được | nhấp nháy có/không/không đo được
+
+Nếu vào cảnh và chạm được, dùng chính cấu hình và cảnh đó để so với Tung Player. Nếu còn nhấp nháy, dùng kết quả làm mốc A/B, mỗi lượt chỉ đổi một thông số. Nếu chưa vào cảnh, xác định điểm dừng trước khi chọn cấu hình tích hợp. Báo cáo APK trong CI chỉ ghi checksum và danh sách asset đóng gói. Phiên bản có hiệu lực và kết quả của cảnh chơi được ghi trên Find N3.
+
+## Kiểm tra giai đoạn 1
+
 Rà soát Giai đoạn 1 thực hiện trong workspace ngoại tuyến. Gradle, Android Lint, unit test và APK chưa được chạy hoặc tạo. Bộ test `GameCodecTest` kiểm tra giữ hồ sơ cũ, giá trị mặc định, lỗi trường bắt buộc, dữ liệu dư và URI trùng.
 
 ## Ma trận cần chạy trên Android
