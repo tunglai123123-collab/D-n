@@ -11,6 +11,8 @@ on:
       - 'engine-windows/fixtures/display-smoke-x64.S'
       - 'engine-windows/fixtures/wine-console-smoke-x64.S'
       - 'engine-windows/fixtures/glibc-errno-smoke-x64.c'
+      - 'engine-windows/fixtures/x11-socket-smoke-x64.c'
+      - 'engine-windows/fixtures/relay_x11_display.py'
       - 'engine-windows/tools/package_wine_probe.py'
       - 'engine-windows/tools/wine_probe_sbom.py'
       - 'engine-windows/wine-probe/**'
@@ -48,8 +50,10 @@ jobs:
             -o smoke-guest/console-smoke-x64.exe console-guest.o
           cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -Wl,-z,now \
             engine-windows/fixtures/glibc-errno-smoke-x64.c -ldl -o smoke-guest/glibc-errno-smoke-x64
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Wl,-z,now \
+            engine-windows/fixtures/x11-socket-smoke-x64.c -o smoke-guest/x11-socket-smoke-x64
           readelf -rW smoke-guest/glibc-errno-smoke-x64 | grep -E 'R_X86_64_JUMP_SLOT.*__errno_location@GLIBC_2[.]2[.]5'
-          (cd smoke-guest && sha256sum display-smoke-x64.exe console-smoke-x64.exe glibc-errno-smoke-x64 > SHA256SUMS)
+          (cd smoke-guest && sha256sum display-smoke-x64.exe console-smoke-x64.exe glibc-errno-smoke-x64 x11-socket-smoke-x64 > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -240,12 +244,14 @@ jobs:
             3>wine-state/display-number >wine-report/xvfb.log 2>&1 &
           xpid=$!
           guest_pid=
+          relay_pid=
           cleanup() {
             local status=$?
             if [[ -n "$guest_pid" ]]; then kill "$guest_pid" 2>/dev/null || true; fi
+            if [[ -n "$relay_pid" ]]; then kill "$relay_pid" 2>/dev/null || true; fi
             kill "$xpid" 2>/dev/null || true
             if (( status != 0 )); then
-              for log in wine-report/wineboot-time.txt wine-report/wineboot-stderr.txt wine-report/wine-stdout.txt wine-report/wine-stderr.txt; do
+              for log in wine-report/xvfb.log wine-report/x11-relay.txt wine-report/wineboot-time.txt wine-report/wineboot-stderr.txt wine-report/wine-stdout.txt wine-report/wine-stderr.txt; do
                 if [[ -f "$log" ]]; then tail -n 80 "$log"; fi
               done
             fi
@@ -259,7 +265,21 @@ jobs:
           done
           display_number="$(cat wine-state/display-number)"
           [[ "$display_number" =~ ^[0-9]+$ ]]
-          export DISPLAY=":$display_number"
+          python3 tung-player/engine-windows/fixtures/relay_x11_display.py "$display_number" \
+            >wine-state/guest-display-number 2>wine-report/x11-relay.txt &
+          relay_pid=$!
+          for poll in {1..80}; do
+            if [[ -s wine-state/guest-display-number ]]; then break; fi
+            kill -0 "$relay_pid"
+            sleep 0.1
+          done
+          guest_display="$(cat wine-state/guest-display-number)"
+          [[ "$guest_display" =~ ^[1-9][0-9]{3}$ ]]
+          export DISPLAY=":$guest_display"
+          chmod u+x smoke-guest/x11-socket-smoke-x64
+          BOX64_LOG=0 timeout 20s "${host[@]}" "$PWD/smoke-guest/x11-socket-smoke-x64" "$guest_display" xvfb \
+            | tee wine-report/x11-guest.txt
+          grep -Fx 'tung-player-x11-abstract-ok' wine-report/x11-guest.txt
           pe_dir="$root/usr/lib/x86_64-linux-gnu/wine/x86_64-windows"
           system32="$WINEPREFIX/drive_c/windows/system32"
           install -D -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
@@ -291,7 +311,8 @@ jobs:
           BOX64_LOG=0 timeout 45s "${host[@]}" "$WINELOADER" "$PWD/smoke-guest/console-smoke-x64.exe" \
             >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
           grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\nwindow=pixels-verified\ninput=return\nexit=0\n' \
+          timeout 30s "${host[@]}" "$WINESERVER" -w
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\n' \
             "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
@@ -330,7 +351,7 @@ jobs:
 
           assets="$PWD/tung-player/engine-windows/wine-probe/build/wine-probe/assets"
           python3 tung-player/engine-windows/tools/package_wine_probe.py wine-root wine-apt/debs "$assets"
-          cp smoke-guest/console-smoke-x64.exe smoke-guest/glibc-errno-smoke-x64 "$assets/"
+          cp smoke-guest/console-smoke-x64.exe smoke-guest/glibc-errno-smoke-x64 smoke-guest/x11-socket-smoke-x64 "$assets/"
           mkdir -p wine-corresponding-source
           while IFS= read -r source; do
             (cd wine-corresponding-source && apt-get "${options[@]}" source --download-only --only-source "$source")
@@ -396,12 +417,14 @@ jobs:
           cp "${builds[0]}" "$apk"
           "$android_tools/apksigner" verify --verbose --print-certs "$apk"
           "$android_tools/aapt" dump badging "$apk" > wine-check-output/apk.txt
-          grep -F "package: name='vn.tung.player.wineprobe.v3'" wine-check-output/apk.txt
+          grep -F "package: name='vn.tung.player.wineprobe.v4'" wine-check-output/apk.txt
           grep -F 'native-code: '"'"'arm64-v8a'"'" wine-check-output/apk.txt
+          "$android_tools/aapt" dump permissions "$apk" > wine-check-output/permissions.txt
+          if grep -F 'android.permission.INTERNET' wine-check-output/permissions.txt; then exit 1; fi
           host_in_apk="$(unzip -p "$apk" lib/arm64-v8a/libtung_box64_probe.so | sha256sum)"
           host_staged="$(sha256sum "$probe/jniLibs/arm64-v8a/libtung_box64_probe.so")"
           test "${host_in_apk%% *}" = "${host_staged%% *}"
-          for entry in assets/wine-runtime.zip assets/console-smoke-x64.exe assets/glibc-errno-smoke-x64 assets/wine-provenance.json assets/corresponding-source.txt; do
+          for entry in assets/wine-runtime.zip assets/console-smoke-x64.exe assets/glibc-errno-smoke-x64 assets/x11-socket-smoke-x64 assets/wine-provenance.json assets/corresponding-source.txt; do
             packaged="$(unzip -p "$apk" "$entry" | sha256sum)"
             staged="$(sha256sum "$probe/$entry")"
             test "${packaged%% *}" = "${staged%% *}"

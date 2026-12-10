@@ -32,6 +32,7 @@ public final class WineProbeActivity extends Activity {
     private static final Pattern ANSI_COLOR = Pattern.compile("\\x1B\\[[0-9;]*m");
     private static final String WINE_MARKER = "tung-player-wine-win64-ok";
     private static final String GLIBC_MARKER = "tung-player-glibc-errno-lzma-ok";
+    private static final String X11_MARKER = "tung-player-x11-abstract-ok";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     @Override
@@ -49,7 +50,7 @@ public final class WineProbeActivity extends Activity {
         title.setText("Kiểm tra Wine trên Android");
         content.addView(title);
         TextView description = new TextView(this);
-        description.setText("Chạy mẫu Windows x64 dòng lệnh đi kèm. Lần đầu cần giải gói Wine trong vùng riêng của app.");
+        description.setText("Kiểm tra kết nối X11 và chạy mẫu Windows x64 dòng lệnh. Lần đầu cần giải gói Wine trong vùng riêng của app.");
         content.addView(description);
         Button run = new Button(this);
         run.setText("Chạy mẫu Windows");
@@ -105,23 +106,25 @@ public final class WineProbeActivity extends Activity {
             Files.copy(runtime.resolve("usr/lib/x86_64-linux-gnu/wine/x86_64-windows/zlib1.dll"),
                 system32.resolve("zlib1.dll"));
 
-            runOnUiThread(() -> status.setText("Đang kiểm tra errno và thư viện x86-64…"));
-            String glibc = checkGlibc(runtime, session, host);
+            runOnUiThread(() -> status.setText("Đang kiểm tra kết nối X11 cục bộ…"));
+            String x11 = checkX11(runtime, session, host);
+            runOnUiThread(() -> status.setText(x11 + "\nĐang kiểm tra errno và thư viện x86-64…"));
+            String preflight = x11 + "\n" + checkGlibc(runtime, session, host);
 
-            runOnUiThread(() -> status.setText(glibc + "\nĐang kiểm tra trình nạp Wine…"));
+            runOnUiThread(() -> status.setText(preflight + "\nĐang kiểm tra trình nạp Wine…"));
             Output version = run(runtime, session, host, wine, 15, "--version");
             if (version.exitCode != 0 || !version.stdout.startsWith("wine-")) {
-                return glibc + "\nTrình nạp Wine chưa đạt. " + version.describe();
+                return preflight + "\nTrình nạp Wine chưa đạt. " + version.describe();
             }
-            runOnUiThread(() -> status.setText(glibc + "\nĐang khởi chạy mẫu Windows x64…"));
+            runOnUiThread(() -> status.setText(preflight + "\nĐang khởi chạy mẫu Windows x64…"));
             started = true;
             Output result = run(runtime, session, host, wine, 90, guest.toString());
             if (result.passed(WINE_MARKER)) {
-                return glibc + "\nĐạt: chương trình Windows x64 đã chạy và thoát mã 0."
+                return preflight + "\nĐạt: chương trình Windows x64 đã chạy và thoát mã 0."
                     + "\n" + version.stdout.trim()
                     + (result.stderr.trim().isEmpty() ? "" : "\nChẩn đoán:\n" + result.stderr.trim());
             }
-            return glibc + "\nTrình nạp: " + version.stdout.trim() + "\nMẫu Windows chưa đạt. " + result.describe();
+            return preflight + "\nTrình nạp: " + version.stdout.trim() + "\nMẫu Windows chưa đạt. " + result.describe();
         } finally {
             try {
                 if (started && !Thread.currentThread().isInterrupted()) {
@@ -135,13 +138,25 @@ public final class WineProbeActivity extends Activity {
         }
     }
 
-    private String checkGlibc(Path runtime, Path session, Path host) throws InterruptedException {
-        Path fixture = session.resolve("glibc-errno-smoke-x64");
-        try (InputStream asset = getAssets().open("glibc-errno-smoke-x64")) {
-            Files.copy(asset, fixture);
-            if (!fixture.toFile().setExecutable(true, true)) {
-                throw new IOException("Không đặt được quyền cho tệp kiểm tra.");
+    private String checkX11(Path runtime, Path session, Path host) throws InterruptedException {
+        try {
+            Path fixture = stageElfFixture(session, "x11-socket-smoke-x64");
+            try (X11SocketProbe endpoint = X11SocketProbe.open()) {
+                Output result = run(runtime, session, host, fixture, 15, Integer.toString(endpoint.display), "probe");
+                if (!result.passed(X11_MARKER)) {
+                    return "Socket X11 chưa đạt. " + result.describe();
+                }
+                endpoint.awaitResponse();
+                return "Socket X11 qua Box64: Đạt";
             }
+        } catch (IOException failure) {
+            return "Socket X11 chưa đạt: " + failure.getMessage();
+        }
+    }
+
+    private String checkGlibc(Path runtime, Path session, Path host) throws InterruptedException {
+        try {
+            Path fixture = stageElfFixture(session, "glibc-errno-smoke-x64");
             Output result = run(runtime, session, host, fixture, 20);
             if (result.passed(GLIBC_MARKER)) {
                 return "errno theo luồng, liblzma và libunwind: Đạt";
@@ -150,6 +165,17 @@ public final class WineProbeActivity extends Activity {
         } catch (IOException error) {
             return "Kiểm tra glibc chưa đạt: " + error.getMessage();
         }
+    }
+
+    private Path stageElfFixture(Path session, String name) throws IOException {
+        Path fixture = session.resolve(name);
+        try (InputStream asset = getAssets().open(name)) {
+            Files.copy(asset, fixture);
+        }
+        if (!fixture.toFile().setExecutable(true, true)) {
+            throw new IOException("Không đặt được quyền cho tệp kiểm tra.");
+        }
+        return fixture;
     }
 
     private Path runtimeTree() throws IOException, InterruptedException {
