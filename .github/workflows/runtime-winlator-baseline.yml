@@ -9,7 +9,8 @@ on:
       - '.github/workflows/runtime-rootfs-audit.yml'
       - '.github/workflows/runtime-wine-arm64.yml'
       - 'engine-windows/fixtures/**'
-      - 'engine-windows/src/main/cpp/glibc_launcher.c'
+      - 'engine-windows/src/main/cpp/**'
+      - 'engine-windows/patches/winlator-11.2-android-x11.patch'
       - 'engine-windows/tools/audit_rootfs.py'
 
 permissions:
@@ -46,6 +47,15 @@ jobs:
           sparse-checkout: |
             app/src/main/cpp/winlator
 
+      - name: Exercise the native X11 listener over a local socket
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-report
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I tung-player/engine-windows/src/main/cpp \
+            tung-player/engine-windows/fixtures/x11-native-listener.c -o x11-native-listener
+          timeout 10s ./x11-native-listener | tee runtime-report/x11-native-listener.txt
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -61,6 +71,12 @@ jobs:
           set -euo pipefail
           test "$(git -C winlator-app rev-parse HEAD)" = "$WINLATOR_APP_REVISION"
           mkdir -p runtime-report
+          patch="$PWD/tung-player/engine-windows/patches/winlator-11.2-android-x11.patch"
+          git -C winlator-app apply --check "$patch"
+          git -C winlator-app apply "$patch"
+          install -m 0644 tung-player/engine-windows/src/main/cpp/tung_x11_socket.h \
+            winlator-app/app/src/main/cpp/winlator/include/
+          sha256sum "$patch" tung-player/engine-windows/src/main/cpp/tung_x11_socket.h > runtime-report/x11-source.sha256
           ndk="${ANDROID_HOME:?}/ndk/$NDK_VERSION"
           llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
           cmake="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin"
