@@ -24,6 +24,10 @@ Mẫu kết quả một dòng
 
 CI ngày 10/12/2026 xác minh SHA-256 của APK chính thức và thấy các asset mang tên Turnip 26.2.0, Box64 0.4.4, DXVK 2.4.1 và DXVK 1.10.3. Mã nguồn được ghim theo tag đặt mặc định Turnip 26.1.0 và Box64 0.4.0. Vì vậy bản ghi đối chứng dùng phiên bản trên thiết bị. Báo cáo CI chỉ kiểm tra danh mục nội dung đóng gói. [Danh mục APK](https://github.com/tunglai123123-collab/D-n/actions/runs/48459882372/artifacts/16360232678) · [Phiên bản trong mã nguồn](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/core/DefaultVersion.java)
 
+### Kiểm tra đồng bộ X11 Present
+
+Ngày 10/12/2026, GitHub Actions xác minh trên Xvfb 24 bit rằng điểm ảnh hiển thị vẫn đỏ trong 250 ms và pixmap chưa được báo rảnh khi hàng rào chờ chưa kích hoạt. Sau khi kích hoạt, điểm ảnh chuyển xanh và hàng rào rảnh được báo. Ca trả mã thoát 0 với marker `tung-player-x11-present-wait-fence-ok`. Các ca Wine x64 trên Linux x86-64 và ARM64 trong cùng run cũng đạt. Kết quả Present chỉ áp dụng cho Xvfb. Chưa chạy phép đo này trên Android, Winlator hay CIRCLEMATE. [Log kiểm tra Present](https://github.com/tunglai123123-collab/D-n/actions/runs/48468407901/artifacts/16364566985)
+
 ## Kiểm tra giai đoạn 1
 
 Rà soát Giai đoạn 1 thực hiện trong workspace ngoại tuyến. Gradle, Android Lint, unit test và APK chưa được chạy hoặc tạo. Bộ test `GameCodecTest` kiểm tra giữ hồ sơ cũ, giá trị mặc định, lỗi trường bắt buộc, dữ liệu dư và URI trùng.
