@@ -13,3 +13,9 @@ Trong phần **Artifacts**, mở `tung-player-wine-check-android`. Tệp ZIP g�
 Trên điện thoại, mở **Tung Player Wine Check 5** và chọn **Chạy mẫu Windows**. Kết quả hiển thị riêng socket X11, ABI glibc và mẫu Win64. Mẫu X11 xác minh kết nối cục bộ giữa Box64 và ứng dụng Android. Lượt chạy đầu giải gói bộ Wine trong bộ nhớ riêng của app.
 
 Đọc `TEST_REPORT.md` để biết phiên bản nào đã chạy trên thiết bị và phần nào chỉ chạy trong CI. Kho GitHub lưu artifact Wine Check trong 7 ngày. Đối với bản phân phối lâu dài, giữ APK và mã nguồn tương ứng ở nơi có cùng thời hạn truy cập.
+
+## Baseline Winlator 11.2
+
+Workflow **Winlator runtime integration baseline** kiểm kê hai archive của release, dựng JNI X11 từ nguồn đã ghim bằng NDK 28.2 và chạy bộ ca Win64 qua launcher glibc trên Linux ARM64. Job Android ghi thông tin ELF của launcher và thư viện native. Báo cáo được xuất từ CI để kiểm tra tích hợp. Kho Wine Check trước đây có thể dựng khi cần đối chứng bằng chạy workflow thủ công. [Workflow baseline](https://github.com/tunglai123123-collab/D-n/actions/workflows/runtime-winlator-baseline.yml)
+
+Workflow chạy thủ công **Android 35 packaged glibc launcher** tạo gói instrumentation dùng một lần trong CI. Nó dùng `PackagedGlibcHost` từ `:engine-windows`, APK đặt target 35, native launcher đóng cùng glibc và fixture tự viết. Ca thử cần emulator API 35 với SELinux Enforcing và runner boot được image. Artifacts lưu phiên bản emulator, system image, checksum ELF và nhật ký kiểm thử. [Workflow Android 35](https://github.com/tunglai123123-collab/D-n/actions/workflows/runtime-android-glibc.yml)

@@ -2,13 +2,6 @@ name: Android 35 packaged glibc launcher
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/runtime-android-glibc.yml'
-      - 'engine-windows/fixtures/android-glibc/**'
-      - 'engine-windows/src/main/cpp/glibc_launcher.c'
-      - 'engine-windows/src/main/java/vn/tung/player/windows/PackagedGlibcHost.java'
 
 permissions:
   contents: read
@@ -93,7 +86,7 @@ jobs:
             dpkg-deb -x "$package" "$host_deps/root"
           done > runtime-report/emulator-host-packages.txt
           emulator_libs="$host_deps/root/usr/lib/x86_64-linux-gnu"
-          export LD_LIBRARY_PATH="$emulator_libs:$emulator_libs/pulseaudio"
+          emulator_library_path="$emulator_libs:$emulator_libs/pulseaudio"
           export ANDROID_USER_HOME="$PWD/launcher-fixture/android-user"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -106,26 +99,31 @@ jobs:
             export ANDROID_I_WANT_MY_TCG=yes
           fi
           printf 'emulator_acceleration=%s\n' "$accel" | tee runtime-report/emulator-config.txt
-          "$sdk/emulator/emulator" -version >> runtime-report/emulator-config.txt
+          LD_LIBRARY_PATH="$emulator_library_path" "$sdk/emulator/emulator" -version >> runtime-report/emulator-config.txt
           cp "$sdk/system-images/android-35/google_apis/x86_64/source.properties" runtime-report/system-image.properties
           adb="$sdk/platform-tools/adb"
           "$adb" start-server
-          "$sdk/emulator/emulator" -avd tung-api35 -port 5554 -accel "$accel" -no-window \
+          LD_LIBRARY_PATH="$emulator_library_path" "$sdk/emulator/emulator" -avd tung-api35 -port 5554 -accel "$accel" -no-window \
             -no-snapshot -no-metrics -no-boot-anim -no-audio -gpu swiftshader_indirect \
             -memory 2048 > runtime-report/emulator.log 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           device=("$adb" -s emulator-5554)
-          for attempt in {1..84}; do
-            if [[ "$("${device[@]}" shell getprop sys.boot_completed 2>/dev/null || true)" = 1 ]]; then break; fi
+          deadline=$((SECONDS + 420))
+          while (( SECONDS < deadline )); do
+            if [[ "$(timeout 5s "${device[@]}" shell getprop sys.boot_completed 2>/dev/null || true)" = 1 ]]; then break; fi
             kill -0 "$emulator_pid"
             sleep 5
           done
-          test "$("${device[@]}" shell getprop sys.boot_completed)" = 1
-          test "$("${device[@]}" shell getprop ro.build.version.sdk)" = 35
-          test "$("${device[@]}" shell getenforce)" = Enforcing
-          "${device[@]}" install launcher-fixture/fixture.apk
-          "${device[@]}" shell am instrument -w vn.tung.player.internal.glibc/.GlibcInstrumentation \
+          if [[ "$(timeout 5s "${device[@]}" shell getprop sys.boot_completed 2>/dev/null || true)" != 1 ]]; then
+            tail -n 60 runtime-report/emulator.log >&2
+            echo 'The Android image did not finish booting within 420 seconds' >&2
+            exit 1
+          fi
+          test "$(timeout 5s "${device[@]}" shell getprop ro.build.version.sdk)" = 35
+          test "$(timeout 5s "${device[@]}" shell getenforce)" = Enforcing
+          timeout 60s "${device[@]}" install launcher-fixture/fixture.apk
+          timeout 60s "${device[@]}" shell am instrument -w vn.tung.player.internal.glibc/.GlibcInstrumentation \
             | tee runtime-report/instrumentation.txt
           grep -F 'tung-player-android-glibc-reexec-ok' runtime-report/instrumentation.txt
           grep -Fx 'INSTRUMENTATION_CODE: -1' runtime-report/instrumentation.txt

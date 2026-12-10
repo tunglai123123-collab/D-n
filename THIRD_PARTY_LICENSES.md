@@ -7,3 +7,7 @@
 | Các gói Ubuntu khác | Phiên bản và mã nguồn tương ứng theo từng DEB, giấy phép theo thông báo của nhà đóng gói | `assets/wine-provenance.json`, `assets/ubuntu-notices/`, `wine-runtime.cdx.json` và artifact nguồn |
 
 SBOM mô tả các đầu vào runtime của APK debug. Một số DEB cung cấp nhiều tệp và quy trình đóng gói chỉ lấy các đường dẫn runtime được khai báo. Dùng thông báo Ubuntu để xác định giấy phép của từng tệp. Kiểm tra lưu trữ mã nguồn tương ứng trước khi phân phối release. [Box64](https://github.com/ptitSeb/box64/blob/2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a/LICENSE) · [Workflow Wine Check](https://github.com/tunglai123123-collab/D-n/blob/main/.github/workflows/runtime-wine-arm64.yml)
+
+## Baseline Winlator 11.2
+
+CI dựng JNI từ `app/src/main/cpp/winlator` của `brunodev85/winlator-app` tại `c2f4ad4534f4637b543a9a3b085e28f50cf6d01c`, cùng `winlator-11.2-android-x11.patch` và `tung_x11_socket.h`. Kho nguồn kèm LGPL 2.1. Bản phân phối backend cần giữ giấy phép, thông báo bản quyền, nguồn của phần đã sửa và điều kiện liên kết tương ứng. Hai archive Winlator dùng để kiểm kê; danh mục release chưa đủ để gắn từng binary với nguồn và thông báo giấy phép tương ứng. [Giấy phép Winlator 11.2](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/LICENSE) · [Danh mục archive](https://github.com/tunglai123123-collab/D-n/actions/runs/48453525875/artifacts/16358635619)

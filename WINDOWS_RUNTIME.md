@@ -1,5 +1,15 @@
 # Tung Player · Giai đoạn 2
 
+## Đường tích hợp bắt đầu từ Winlator 11.2
+
+Ảnh Wine Check 0.1.4 trên Find N3 xác nhận kết nối X11, ca glibc/x86-64 và trình nạp Wine 9.0. Chương trình Windows thoát mã 134 kèm lỗi thẻ con trỏ của Bionic. Dự án chuyển sang kiến trúc có Box64 chạy cùng glibc và đối chiếu XServer với Winlator 11.2 tại `c2f4ad4534f4637b543a9a3b085e28f50cf6d01c`. [Winlator 11.2](https://github.com/brunodev85/winlator/releases/tag/v11.2.0)
+
+Trình khởi động `glibc_launcher.c` chạy GNU loader bằng danh sách đối số, đặt `--argv0` về đường dẫn trình khởi động để Box64 dùng cùng điểm vào khi tạo wineserver và tiến trình guest. Hai ELF host là file cùng thư mục với launcher. Trên Android, thiết kế đặt ELF thực thi vào vùng native do trình cài APK quản lý. Thư mục tìm thư viện được đặt riêng trong môi trường phiên. CI xác minh luồng tạo tiến trình trên Linux ARM64 và biên dịch launcher với Android NDK. Việc chạy loader trong sandbox của APK `targetSdk 35` còn cần xác minh trên Android.
+
+Cây nguồn X11 JNI của Winlator được dựng riêng, giữ tên JNI để sau này có thể ghép với các lớp XServer. Bản vá chọn socket Unix abstract qua địa chỉ `@/tmp/.X11-unix/X<display>` và kiểm tra UID trước khi giao socket cho handler của Winlator. ABI native Linux kiểm tra việc chấp nhận client cùng UID, truyền byte và đóng descriptor khi `exec`. Phần Java cần tách `XServer` khỏi `XServerDisplayActivity`, rồi gắn renderer và input vào phiên Tung Player.
+
+Audit đúng release đọc `rootfs.tzst` và `rootfs_patches.tzst` theo luồng. Kết quả không có thông tin phân phối hoặc thông báo giấy phép theo các đường dẫn được kiểm kê. Cả hai archive được giữ ở vai trò đối chứng. Nguồn glibc, Wine, Box64 và driver dùng để phát hành cần có hồ sơ riêng. [Bảng kiểm kê release](https://github.com/tunglai123123-collab/D-n/actions/runs/48453525875/artifacts/16358635619)
+
 ## Đối chiếu upstream
 
 - Winlator chính có submodule `app`. Mẫu đọc là cây gốc `30aafbdb9eea47b92669201621e03cd2cf04540d` và cây ứng dụng `f8a211ce7fd776de9a2642b45d166016876eaa86` trên nhánh main. Đây là hai mốc khảo sát, chưa xác nhận trùng với cấu hình của APK Winlator 11.2. GitHub công bố SHA-256 cho cả APK Winlator ở trang release. Giá trị đó không xác minh riêng Wine, Box64, DXVK hay Turnip bên trong. [Nguồn gốc submodule](https://github.com/brunodev85/winlator/blob/30aafbdb9eea47b92669201621e03cd2cf04540d/.gitmodules) · [Winlator 11.2](https://github.com/brunodev85/winlator/releases/tag/v11.2.0)
