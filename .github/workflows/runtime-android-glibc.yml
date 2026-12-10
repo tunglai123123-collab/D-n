@@ -1,0 +1,135 @@
+name: Android 35 packaged glibc launcher
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-android-glibc.yml'
+      - 'engine-windows/fixtures/android-glibc/**'
+      - 'engine-windows/src/main/cpp/glibc_launcher.c'
+      - 'engine-windows/src/main/java/vn/tung/player/windows/PackagedGlibcHost.java'
+
+permissions:
+  contents: read
+
+jobs:
+  run-packaged-launcher-on-android-35:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358 emulator system-images;android-35;google_apis;x86_64'
+
+      - name: Assemble a disposable target-35 instrumentation package
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}"
+          build_tools="$sdk/build-tools/35.0.0"
+          jar="$sdk/platforms/android-35/android.jar"
+          work="$PWD/launcher-fixture"
+          fixture=engine-windows/fixtures/android-glibc
+          mkdir -p "$work"/{classes,dex,apk/lib/x86_64} runtime-report
+          native="$work/apk/lib/x86_64"
+          ndk_compiler="$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
+          "$ndk_compiler" -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
+            -Wl,-z,max-page-size=16384 engine-windows/src/main/cpp/glibc_launcher.c \
+            -o "$native/libtung_glibc_launcher.so"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie -Wl,-z,max-page-size=16384 \
+            "$fixture/reexec.c" -o "$native/libtung_box64_glibc.so"
+          install -m 0755 /lib64/ld-linux-x86-64.so.2 "$native/libtung_glibc_loader.so"
+          install -m 0755 /lib/x86_64-linux-gnu/libc.so.6 "$native/libtung_glibc_fixture_libc.so"
+          dpkg-query -W libc6:amd64 > runtime-report/host-glibc-package.txt
+          sha256sum "$native/"*.so > runtime-report/fixture-elf.sha256
+          javac --release 8 -classpath "$jar" -d "$work/classes" "$fixture/GlibcInstrumentation.java" \
+            engine-windows/src/main/java/vn/tung/player/windows/PackagedGlibcHost.java
+          "$build_tools/d8" --release --min-api 28 --lib "$jar" --output "$work/dex" \
+            "$work/classes/vn/tung/player/internal/glibc/GlibcInstrumentation.class" \
+            "$work/classes/vn/tung/player/windows/PackagedGlibcHost.class"
+          cp "$work/dex/classes.dex" "$work/apk/"
+          "$build_tools/aapt2" link -I "$jar" --manifest "$fixture/AndroidManifest.xml" -o "$work/unsigned.apk"
+          (cd "$work/apk" && zip -q -0 -r "$work/unsigned.apk" classes.dex lib)
+          "$build_tools/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/fixture.apk"
+          keytool -genkeypair -keystore "$work/debug.jks" -storepass android -keypass android \
+            -alias androiddebugkey -dname 'CN=Tung Player CI Fixture' -keyalg RSA -keysize 2048 -validity 1
+          "$build_tools/apksigner" sign --ks "$work/debug.jks" --ks-pass pass:android \
+            --key-pass pass:android "$work/fixture.apk"
+          "$build_tools/apksigner" verify "$work/fixture.apk"
+          "$build_tools/aapt" dump badging "$work/fixture.apk" > runtime-report/fixture-package.txt
+          grep -Fx "targetSdkVersion:'35'" runtime-report/fixture-package.txt
+
+      - name: Verify the packaged re-exec inside the Android app sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}"
+          host_deps="$PWD/launcher-fixture/emulator-host"
+          mkdir -p "$host_deps"/{lists/partial,cache/archives/partial,root}
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' > "$host_deps/sources.list"
+          cp /var/lib/dpkg/status "$host_deps/status"
+          apt_options=(
+            -o "Dir::Etc::sourcelist=$host_deps/sources.list" -o Dir::Etc::sourceparts=-
+            -o "Dir::State::status=$host_deps/status" -o "Dir::State::lists=$host_deps/lists"
+            -o "Dir::Cache=$host_deps/cache" -o "Dir::Cache::archives=$host_deps/cache/archives"
+            -o APT::Architecture=amd64 -o Debug::NoLocking=true -o Acquire::Languages=none
+          )
+          apt-get "${apt_options[@]}" update
+          apt-get "${apt_options[@]}" --download-only --no-install-recommends -y install libpulse0
+          shopt -s nullglob
+          for package in "$host_deps/cache/archives/"*.deb; do
+            dpkg-deb -f "$package" Package Version
+            sha256sum "$package"
+            dpkg-deb -x "$package" "$host_deps/root"
+          done > runtime-report/emulator-host-packages.txt
+          emulator_libs="$host_deps/root/usr/lib/x86_64-linux-gnu"
+          export LD_LIBRARY_PATH="$emulator_libs:$emulator_libs/pulseaudio"
+          export ANDROID_USER_HOME="$PWD/launcher-fixture/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n tung-api35 --package 'system-images;android-35;google_apis;x86_64'
+          accel=off
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=on; fi
+          printf 'emulator_acceleration=%s\n' "$accel" | tee runtime-report/emulator-config.txt
+          "$sdk/emulator/emulator" -version >> runtime-report/emulator-config.txt
+          cp "$sdk/system-images/android-35/google_apis/x86_64/source.properties" runtime-report/system-image.properties
+          adb="$sdk/platform-tools/adb"
+          "$adb" start-server
+          "$sdk/emulator/emulator" -avd tung-api35 -port 5554 -accel "$accel" -no-window \
+            -no-snapshot -no-metrics -no-boot-anim -no-audio -gpu swiftshader_indirect \
+            -memory 2048 > runtime-report/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          device=("$adb" -s emulator-5554)
+          for attempt in {1..84}; do
+            if [[ "$("${device[@]}" shell getprop sys.boot_completed 2>/dev/null || true)" = 1 ]]; then break; fi
+            kill -0 "$emulator_pid"
+            sleep 5
+          done
+          test "$("${device[@]}" shell getprop sys.boot_completed)" = 1
+          test "$("${device[@]}" shell getprop ro.build.version.sdk)" = 35
+          test "$("${device[@]}" shell getenforce)" = Enforcing
+          "${device[@]}" install launcher-fixture/fixture.apk
+          "${device[@]}" shell am instrument -w vn.tung.player.internal.glibc/.GlibcInstrumentation \
+            | tee runtime-report/instrumentation.txt
+          grep -F 'tung-player-android-glibc-reexec-ok' runtime-report/instrumentation.txt
+          grep -Fx 'INSTRUMENTATION_CODE: -1' runtime-report/instrumentation.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-35-glibc-launcher-report
+          path: runtime-report/
+          if-no-files-found: warn
+          retention-days: 7
