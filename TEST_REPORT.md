@@ -28,6 +28,10 @@ CI ngày 10/12/2026 xác minh SHA-256 của APK chính thức và thấy các as
 
 Ngày 10/12/2026, GitHub Actions xác minh trên Xvfb 24 bit rằng điểm ảnh hiển thị vẫn đỏ trong 250 ms và pixmap chưa được báo rảnh khi hàng rào chờ chưa kích hoạt. Sau khi kích hoạt, điểm ảnh chuyển xanh và hàng rào rảnh được báo. Ca trả mã thoát 0 với marker `tung-player-x11-present-wait-fence-ok`. Các ca Wine x64 trên Linux x86-64 và ARM64 trong cùng run cũng đạt. Kết quả Present chỉ áp dụng cho Xvfb. Chưa chạy phép đo này trên Android, Winlator hay CIRCLEMATE. [Log kiểm tra Present](https://github.com/tunglai123123-collab/D-n/actions/runs/48468407901/artifacts/16364566985)
 
+### Ghép mẫu pixel XServer và bộ vẽ Android
+
+Ngày 10/12/2026, GitHub Actions áp dụng sạch bản vá Java lên hai tệp của Winlator đã ghim và chạy bộ kiểm tra `PresentFrameTraceTest` với marker `tung-player-present-frame-trace-ok`. Các ca kiểm tra xác minh thứ tự byte BGRA, stride có phần đệm, mẫu hết hạn, mẫu bị ghi đè hoặc đổi màu, giới hạn lấy mẫu và đổi tọa độ X11 sang GL khi viewport có viền. Cùng job dựng launcher và JNI X11 ARM64. Bộ kiểm tra Java chạy lớp ghép mẫu trên JVM. Hai điểm gọi trong renderer Android chưa được build thành APK và chưa đo tại Surface thật trên Find N3. [Bằng chứng dựng và kiểm thử](https://github.com/tunglai123123-collab/D-n/actions/runs/48469814050/artifacts/16364857992)
+
 ## Kiểm tra giai đoạn 1
 
 Rà soát Giai đoạn 1 thực hiện trong workspace ngoại tuyến. Gradle, Android Lint, unit test và APK chưa được chạy hoặc tạo. Bộ test `GameCodecTest` kiểm tra giữ hồ sơ cũ, giá trị mặc định, lỗi trường bắt buộc, dữ liệu dư và URI trùng.
