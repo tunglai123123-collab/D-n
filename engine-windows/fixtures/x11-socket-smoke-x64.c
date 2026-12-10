@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     }
 
     const unsigned char request[12] = {'l', 0, 11, 0};
-    unsigned char header[8], payload[4096];
+    unsigned char header[8], payload[32];
     if (send(fd, request, sizeof(request), MSG_NOSIGNAL) != sizeof(request)
         || !receive(fd, header, sizeof(header))) {
         fputs("X11 setup request or response was incomplete\n", stderr);
@@ -54,19 +54,31 @@ int main(int argc, char **argv)
     }
     size_t bytes = 4u * (header[6] | ((unsigned)header[7] << 8));
     const char reason[] = "TungPlayer X11 endpoint verified";
-    if (header[2] != 11 || header[3] || header[4] || header[5] || !bytes || bytes > sizeof(payload)
-        || !receive(fd, payload, bytes)) {
+    if (header[2] != 11 || header[3] || header[4] || header[5] || bytes < sizeof(payload)
+        || !receive(fd, payload, sizeof(payload))) {
         fputs("Invalid X11 setup response\n", stderr);
         close(fd);
         return 4;
     }
-    close(fd);
-    if (probe ? header[0] != 0 || header[1] != sizeof(reason) - 1 || bytes < sizeof(reason) - 1
+    if (probe ? header[0] != 0 || header[1] != sizeof(reason) - 1 || bytes != sizeof(payload)
                 || memcmp(payload, reason, sizeof(reason) - 1) != 0
-              : header[0] != 1 || bytes < 32 || payload[20] == 0) {
+              : header[0] != 1 || payload[20] == 0) {
         fputs("X11 setup returned an unexpected status or payload\n", stderr);
+        close(fd);
         return 5;
     }
+    unsigned char discard[1024];
+    for (size_t remaining = bytes - sizeof(payload); remaining;) {
+        size_t count = remaining < sizeof(discard) ? remaining : sizeof(discard);
+        if (!receive(fd, discard, count)) {
+            fputs("X11 setup ended before the advertised length\n", stderr);
+            close(fd);
+            return 4;
+        }
+        remaining -= count;
+    }
+    close(fd);
+    printf("X11 setup payload: %zu bytes\n", bytes);
     puts("tung-player-x11-abstract-ok");
     return 0;
 }
