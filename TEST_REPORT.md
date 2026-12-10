@@ -14,6 +14,10 @@ Mẫu kết quả một dòng
 
 **Lượt B, giới hạn khung hình:** thoát game. Trong container của lượt A, mở **Edit → DX Wrapper → DXVK configuration → Frame Rate** và đổi sang `30`. Nếu lượt A đã đặt `30`, dùng `60` cho lượt B. Giữ phiên bản DXVK, Turnip, kích thước màn hình ảo và màn hình vật lý như lượt A. Lưu, chạy lại và quan sát cùng cảnh trong 60 giây. Ghi `hết`, `giảm`, `vẫn như cũ` hoặc `tăng`. Nếu game dừng trước cảnh, ghi điểm dừng. Winlator ghi tùy chọn này thành `dxgi.maxFrameRate` cho DXGI, gồm Direct3D 11. Mức nhấp nháy thay đổi là dấu hiệu để tiếp tục kiểm tra nhịp khung hình. [Cấu hình Winlator](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/contentdialog/DXVKConfigDialog.java#L86-L101) · [Cấu hình DXVK 2.4.1](https://github.com/doitsujin/dxvk/blob/v2.4.1/dxvk.conf)
 
+**Kết quả lượt B:** người dùng xác nhận vẫn nhấp nháy khi đặt `30 FPS`. Mức độ thay đổi và tốc độ khung hình thực tế chưa được đo.
+
+**Lượt C, phiên bản DXVK:** ghi phiên bản hiện tại. Trong cùng hộp **DXVK Configuration**, đổi riêng **Version** giữa `2.4.1` và `1.10.3`. Cả hai có trong APK Winlator 11.2 đã kiểm kê. Giữ `30 FPS`, driver Turnip, Box64, độ phân giải và màn hình vật lý. Mở lại cùng cảnh và ghi `hết`, `giảm`, `vẫn nhấp nháy` hoặc `game không mở`. Nếu config thay thế không chạy, khôi phục phiên bản ban đầu. Lượt này kiểm tra ảnh hưởng của phiên bản DXVK trên cấu hình đang dùng.
+
 CI ngày 10/12/2026 xác minh SHA-256 của APK chính thức và thấy các asset mang tên Turnip 26.2.0, Box64 0.4.4, DXVK 2.4.1 và DXVK 1.10.3. Mã nguồn được ghim theo tag đặt mặc định Turnip 26.1.0 và Box64 0.4.0. Vì vậy bản ghi đối chứng dùng phiên bản trên thiết bị. Báo cáo CI chỉ kiểm tra danh mục nội dung đóng gói. [Danh mục APK](https://github.com/tunglai123123-collab/D-n/actions/runs/48459882372/artifacts/16360232678) · [Phiên bản trong mã nguồn](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/core/DefaultVersion.java)
 
 ## Kiểm tra giai đoạn 1

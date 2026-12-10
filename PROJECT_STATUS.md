@@ -1,6 +1,6 @@
 # Trạng thái Tung Player
 
-**Mốc đang chờ:** người dùng báo CIRCLEMATE vẫn nhấp nháy sau hướng dẫn chạy đối chứng trên Find N3. Lượt so sánh tiếp theo chỉ đổi giới hạn khung hình DXVK. Cần đối chiếu cùng cảnh với cấu hình thực tế trước khi chọn cấu hình đồ họa cho Tung Player. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+**Mốc đang chờ:** CIRCLEMATE vẫn nhấp nháy khi đặt giới hạn DXVK 30 FPS. Lượt tiếp theo so sánh hai phiên bản DXVK kèm Winlator 11.2 trên cùng cảnh. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
 
 | Mốc | Kết quả |
 | --- | --- |
