@@ -100,7 +100,11 @@ jobs:
           printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd \
             -n tung-api35 --package 'system-images;android-35;google_apis;x86_64'
           accel=off
-          if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=on; fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            accel=on
+          else
+            export ANDROID_I_WANT_MY_TCG=yes
+          fi
           printf 'emulator_acceleration=%s\n' "$accel" | tee runtime-report/emulator-config.txt
           "$sdk/emulator/emulator" -version >> runtime-report/emulator-config.txt
           cp "$sdk/system-images/android-35/google_apis/x86_64/source.properties" runtime-report/system-image.properties
