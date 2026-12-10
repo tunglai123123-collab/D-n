@@ -6,11 +6,11 @@ android {
     namespace = "vn.tung.player.wineprobe"
     compileSdk = 35
     defaultConfig {
-        applicationId = "vn.tung.player.wineprobe.v4"
+        applicationId = "vn.tung.player.wineprobe.v5"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -14,6 +14,7 @@ on:
       - 'engine-windows/fixtures/x11-socket-smoke-x64.c'
       - 'engine-windows/fixtures/relay_x11_display.py'
       - 'engine-windows/tools/package_wine_probe.py'
+      - 'engine-windows/tools/audit_android_wine_libc.py'
       - 'engine-windows/tools/wine_probe_sbom.py'
       - 'engine-windows/wine-probe/**'
       - 'engine-windows/fixtures/click_wine_smoke_dialog.py'
@@ -52,7 +53,10 @@ jobs:
             engine-windows/fixtures/glibc-errno-smoke-x64.c -ldl -o smoke-guest/glibc-errno-smoke-x64
           cc -std=c11 -O2 -Wall -Wextra -Werror -Wl,-z,now \
             engine-windows/fixtures/x11-socket-smoke-x64.c -o smoke-guest/x11-socket-smoke-x64
-          readelf -rW smoke-guest/glibc-errno-smoke-x64 | grep -E 'R_X86_64_JUMP_SLOT.*__errno_location@GLIBC_2[.]2[.]5'
+          readelf -rW smoke-guest/glibc-errno-smoke-x64 > glibc-fixture-relocs.txt
+          for symbol in __errno_location __assert_fail __getdelim; do
+            grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]2[.]5" glibc-fixture-relocs.txt
+          done
           (cd smoke-guest && sha256sum display-smoke-x64.exe console-smoke-x64.exe glibc-errno-smoke-x64 x11-socket-smoke-x64 > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
@@ -190,6 +194,10 @@ jobs:
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
+          readelf -rW "$ntdll" > wine-report/ntdll-relocations.txt
+          for symbol in __assert_fail __getdelim; do
+            grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]2[.]5" wine-report/ntdll-relocations.txt
+          done
           zlib="$(find wine-root/usr -path '*/x86_64-w64-mingw32/*' -name zlib1.dll -type f -print -quit)"
           test -n "$zlib"
           file "$zlib" | grep -E 'PE32\+.*x86-64'
@@ -239,7 +247,14 @@ jobs:
               cat wine-report/glibc-stderr.txt >&2
               exit 1
             }
-          grep -Fx 'tung-player-glibc-errno-lzma-ok' wine-report/glibc-stdout.txt
+          grep -Fx 'tung-player-glibc-stdio-ok' wine-report/glibc-stdout.txt
+          if [[ "$HOST_MODE" = native ]]; then
+            assertion_status=0
+            (ulimit -c 0; timeout 10s "$PWD/smoke-guest/glibc-errno-smoke-x64" assert-failure) \
+              > wine-report/assertion-stdout.txt 2> wine-report/assertion-stderr.txt || assertion_status=$?
+            test "$assertion_status" -eq 134
+            grep -F 'tung-player-assert-bridge' wine-report/assertion-stderr.txt
+          fi
           Xvfb -displayfd 3 -screen 0 800x600x24 -nolisten tcp \
             3>wine-state/display-number >wine-report/xvfb.log 2>&1 &
           xpid=$!
@@ -374,6 +389,27 @@ jobs:
           name: box64-android-verified-host
           path: verified-box64-host
 
+      - name: Audit Ubuntu Wine imports against the Android libc ABI
+        if: matrix.mode == 'native'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wine-check-output
+          wine_libs=wine-root/usr/lib/x86_64-linux-gnu
+          python3 tung-player/engine-windows/tools/audit_android_wine_libc.py verified-box64-host \
+            wine-root/usr/lib/wine/wine64 "$wine_libs/wine/x86_64-unix/ntdll.so" \
+            "$wine_libs/libunwind.so.8" "$wine_libs/liblzma.so.5" wine-root/usr/lib/wine/wineserver64 \
+            > wine-check-output/android-libc-audit.tsv
+          sed -n '1,8p; /__assert_fail@/p; /__getdelim@/p; /\treview\t/p' wine-check-output/android-libc-audit.tsv
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'native'
+        with:
+          name: wine-check-android-libc-audit
+          path: wine-check-output/android-libc-audit.tsv
+          if-no-files-found: error
+          retention-days: 7
+
       - uses: actions/setup-java@v4
         if: matrix.mode == 'native'
         with:
@@ -399,6 +435,7 @@ jobs:
           (cd verified-box64-host && sha256sum -c SHA256SUMS)
           grep -E ' [Tt] my___libc_start_main$' verified-box64-host/box64-exports.txt
           grep -E ' T my___errno_location$' verified-box64-host/box64-exports.txt
+          grep -E ' T my___assert_fail$' verified-box64-host/box64-exports.txt
           probe="$PWD/tung-player/engine-windows/wine-probe/build/wine-probe"
           mkdir -p "$probe/jniLibs/arm64-v8a" wine-check-output
           cp verified-box64-host/libtung_box64_probe.so "$probe/jniLibs/arm64-v8a/"
@@ -417,7 +454,7 @@ jobs:
           cp "${builds[0]}" "$apk"
           "$android_tools/apksigner" verify --verbose --print-certs "$apk"
           "$android_tools/aapt" dump badging "$apk" > wine-check-output/apk.txt
-          grep -F "package: name='vn.tung.player.wineprobe.v4'" wine-check-output/apk.txt
+          grep -F "package: name='vn.tung.player.wineprobe.v5'" wine-check-output/apk.txt
           grep -F 'native-code: '"'"'arm64-v8a'"'" wine-check-output/apk.txt
           "$android_tools/aapt" dump permissions "$apk" > wine-check-output/permissions.txt
           if grep -F 'android.permission.INTERNET' wine-check-output/permissions.txt; then exit 1; fi

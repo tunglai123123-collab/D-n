@@ -65,7 +65,7 @@ jobs:
             "-DCMAKE_MAKE_PROGRAM=$ninja" \
             "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
-            -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON \
+            -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DANDROID=ON -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF -DNOLOADADDR=ON
           "$cmake" --build box64-build --target box64 --parallel 2
 
@@ -100,6 +100,9 @@ jobs:
           grep -E ' [Tt] my___libc_init$' runtime-report/box64-exports.txt
           grep -E ' [Tt] my___libc_start_main$' runtime-report/box64-exports.txt
           grep -E ' T my___errno_location$' runtime-report/box64-exports.txt
+          grep -E ' T my___assert_fail$' runtime-report/box64-exports.txt
+          "$readelf" --dyn-syms --wide "$binary" > runtime-report/box64-dynamic-symbols.txt
+          grep -E 'UND __assert2@LIBC' runtime-report/box64-dynamic-symbols.txt
           sha256sum "$binary" > runtime-report/box64.sha256
           printf 'source=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\napi=28\n' \
             "$BOX64_REVISION" "$SDK_NDK_VERSION" "$SDK_CMAKE_VERSION" > runtime-report/build.txt
@@ -122,6 +125,29 @@ jobs:
           mkdir -p box64-host
           cp box64-build/box64 box64-host/libtung_box64_probe.so
           cp runtime-report/BOX64-LICENSE.txt runtime-report/build.txt runtime-report/box64-exports.txt box64-host/
+          llvm="${ANDROID_HOME:?}/ndk/$SDK_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
+          for api in 28 35; do
+            native="$llvm/sysroot/usr/lib/aarch64-linux-android/$api"
+            for lib in libc libm libdl; do
+              "$llvm/bin/llvm-nm" --dynamic --defined-only "$native/$lib.so"
+            done > "box64-host/bionic-api$api-exports.txt"
+          done
+          python3 - <<'PY'
+          import json
+          import shlex
+          import subprocess
+          from pathlib import Path
+
+          commands = json.loads(Path('box64-build/compile_commands.json').read_text())
+          entry = next(command for command in commands if command['file'].endswith('/wrapped/wrappedlibc.c'))
+          command = shlex.split(entry['command'])
+          definitions = [flag for flag in command[1:] if flag.startswith(('-D', '--target='))]
+          header = Path(entry['file']).with_name('wrappedlibc_private.h')
+          with Path('box64-host/box64-android-libc.txt').open('w') as report:
+              subprocess.run([command[0], *definitions, '-DGO=GO', '-DGOM=GOM', '-DGO2=GO2', '-DDATA=DATA',
+                              '-E', '-P', '-x', 'c', header], check=True, stdout=report)
+          PY
+          grep -Fx 'GOW2(__getdelim, lFppiS, getdelim)' box64-host/box64-android-libc.txt
           (cd box64-host && sha256sum libtung_box64_probe.so > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4

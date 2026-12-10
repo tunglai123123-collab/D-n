@@ -31,7 +31,7 @@ public final class WineProbeActivity extends Activity {
     private static final int STREAM_LIMIT = 8192;
     private static final Pattern ANSI_COLOR = Pattern.compile("\\x1B\\[[0-9;]*m");
     private static final String WINE_MARKER = "tung-player-wine-win64-ok";
-    private static final String GLIBC_MARKER = "tung-player-glibc-errno-lzma-ok";
+    private static final String GLIBC_MARKER = "tung-player-glibc-stdio-ok";
     private static final String X11_MARKER = "tung-player-x11-abstract-ok";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -108,7 +108,7 @@ public final class WineProbeActivity extends Activity {
 
             runOnUiThread(() -> status.setText("Đang kiểm tra kết nối X11 cục bộ…"));
             String x11 = checkX11(runtime, session, host);
-            runOnUiThread(() -> status.setText(x11 + "\nĐang kiểm tra errno và thư viện x86-64…"));
+            runOnUiThread(() -> status.setText(x11 + "\nĐang kiểm tra ABI glibc và thư viện x86-64…"));
             String preflight = x11 + "\n" + checkGlibc(runtime, session, host);
 
             runOnUiThread(() -> status.setText(preflight + "\nĐang kiểm tra trình nạp Wine…"));
@@ -159,7 +159,7 @@ public final class WineProbeActivity extends Activity {
             Path fixture = stageElfFixture(session, "glibc-errno-smoke-x64");
             Output result = run(runtime, session, host, fixture, 20);
             if (result.passed(GLIBC_MARKER)) {
-                return "errno theo luồng, liblzma và libunwind: Đạt";
+                return "ABI glibc, liblzma và libunwind: Đạt";
             }
             return "Kiểm tra glibc chưa đạt. " + result.describe();
         } catch (IOException error) {

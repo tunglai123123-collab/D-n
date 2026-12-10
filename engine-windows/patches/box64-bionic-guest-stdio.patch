@@ -1,0 +1,60 @@
+--- a/src/wrapped/wrappedlibc.c
++++ b/src/wrapped/wrappedlibc.c
+@@ -22,5 +22,8 @@
+ #include <stdlib.h>
+ #include <stdio.h>
++#ifdef ANDROID
++#include <assert.h>
++#endif
+ #include <stddef.h>
+ #include <string.h>
+ #include <wchar.h>
+@@ -106,7 +109,17 @@
+ #define LIBNAME libc
+ const char* libcName = "libc.so.6";
+ #define ALTNAME "libc.so"
+ 
++#ifdef ANDROID
++// Bionic's assertion entry point has a different argument order from glibc.
++EXPORT __attribute__((noreturn)) void my___assert_fail(x64emu_t* emu, const char* assertion,
++    const char* file, unsigned int line, const char* function)
++{
++    (void)emu;
++    __assert2(file, (int)line, function ? function : "?", assertion);
++}
++#endif
++
+ typedef int (*iFi_t)(int);
+ typedef int (*iFp_t)(void*);
+ typedef int (*iFL_t)(unsigned long);
+--- a/src/wrapped/wrappedlibc_private.h
++++ b/src/wrapped/wrappedlibc_private.h
+@@ -52,10 +52,14 @@
+ GOM(__asprintf, iFEppV)
+ GOWM(asprintf, iFEppV)
+ GOM(__asprintf_chk, iFEpipV)
+ GO(__assert, vFppi)
++#ifdef ANDROID
++GOM(__assert_fail, vFEppup)
++#else
+ GO(__assert_fail, vFppup)
++#endif
+ GO(__assert_perror_fail, vFipup)
+ GOM(atexit, iFEp)
+ GO(atof, dFp)
+ GO(atoi, iFp)
+ GO(atol, lFp)
+@@ -555,9 +559,13 @@
+ GO(getdate, pFp)
+ //DATAB(getdate_err, 4)
+ GOW(getdate_r, iFpp)
++#ifdef ANDROID
++GOW2(__getdelim, lFppiS, getdelim)
++#else
+ GOW(__getdelim, lFppiS)
++#endif
+ GO(getdelim, lFppiS)
+ GO(getdents64, lFipL)
+ GO(getdirentries, lFipLp)
+ GO(getdirentries64, lFipLp)
+ GO(getdomainname, iFpL)
