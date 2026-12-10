@@ -1,18 +1,17 @@
 """Inventory a pinned rootfs archive without unpacking files or running its content."""
+import argparse
 from collections import Counter
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import posixpath
+import re
 import subprocess
-import sys
 import tarfile
 
 MAX_UNCOMPRESSED = 1024 * 1024 * 1024
 MAX_ENTRIES = 100_000
 MAX_METADATA = 256 * 1024
-EXPECTED_SIZE = 65_254_618
-EXPECTED_GIT_BLOB = "3276da2f280707ccfded5dd76181e7bf7a53ec6e"
 TEXT_PROBES = {
     "etc/os-release",
     "usr/lib/os-release",
@@ -35,16 +34,16 @@ class BoundedStream:
         return chunk
 
 
-def checksums(archive):
-    if archive.stat().st_size != EXPECTED_SIZE:
+def checksums(archive, expected_size, expected_blob):
+    if archive.stat().st_size != expected_size:
         raise ValueError("unexpected source archive size")
-    blob = hashlib.sha1(f"blob {EXPECTED_SIZE}\0".encode("ascii"))
+    blob = hashlib.sha1(f"blob {expected_size}\0".encode("ascii"))
     digest = hashlib.sha256()
     with archive.open("rb") as source:
         for block in iter(lambda: source.read(1024 * 1024), b""):
             blob.update(block)
             digest.update(block)
-    if blob.hexdigest() != EXPECTED_GIT_BLOB:
+    if blob.hexdigest() != expected_blob:
         raise ValueError("rootfs does not match the pinned Git object")
     return digest.hexdigest()
 
@@ -130,8 +129,14 @@ def inventory(archive):
 
 
 if __name__ == "__main__":
-    source = Path(sys.argv[1])
-    sha256 = checksums(source)
-    result = inventory(source)
-    result.update(sha256=sha256, git_blob=EXPECTED_GIT_BLOB, compressed_bytes=EXPECTED_SIZE)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--compressed-bytes", type=int, required=True)
+    parser.add_argument("--git-blob", required=True)
+    args = parser.parse_args()
+    if args.compressed_bytes <= 0 or not re.fullmatch(r"[0-9a-f]{40}", args.git_blob):
+        parser.error("invalid pinned Git blob or archive size")
+    sha256 = checksums(args.archive, args.compressed_bytes, args.git_blob)
+    result = inventory(args.archive)
+    result.update(sha256=sha256, git_blob=args.git_blob, compressed_bytes=args.compressed_bytes)
     print(json.dumps(result, indent=2, ensure_ascii=True))

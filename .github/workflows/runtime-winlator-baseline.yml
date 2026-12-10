@@ -1,0 +1,92 @@
+name: Winlator runtime integration baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runtime-winlator-baseline.yml'
+      - '.github/workflows/runtime-rootfs-audit.yml'
+      - '.github/workflows/runtime-wine-arm64.yml'
+      - 'engine-windows/fixtures/**'
+      - 'engine-windows/src/main/cpp/glibc_launcher.c'
+      - 'engine-windows/tools/audit_rootfs.py'
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-release-archives:
+    uses: ./.github/workflows/runtime-rootfs-audit.yml
+
+  run-wine-and-wineserver-on-glibc:
+    uses: ./.github/workflows/runtime-wine-arm64.yml
+    with:
+      glibc_launcher: true
+
+  build-android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WINLATOR_APP_REVISION: c2f4ad4534f4637b543a9a3b085e28f50cf6d01c
+      NDK_VERSION: 28.2.13676358
+      CMAKE_VERSION: 3.22.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: tung-player
+
+      - uses: actions/checkout@v4
+        with:
+          repository: brunodev85/winlator-app
+          ref: c2f4ad4534f4637b543a9a3b085e28f50cf6d01c
+          persist-credentials: false
+          path: winlator-app
+          sparse-checkout: |
+            app/src/main/cpp/winlator
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;28.2.13676358 cmake;3.22.1'
+
+      - name: Build the launcher and the release's X11 JNI library from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C winlator-app rev-parse HEAD)" = "$WINLATOR_APP_REVISION"
+          mkdir -p runtime-report
+          ndk="${ANDROID_HOME:?}/ndk/$NDK_VERSION"
+          llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cmake="$ANDROID_HOME/cmake/$CMAKE_VERSION/bin"
+          printf 'winlator_app=%s\nndk=%s\ncmake=%s\nabi=arm64-v8a\nmin_native_api=28\n' \
+            "$WINLATOR_APP_REVISION" "$NDK_VERSION" "$CMAKE_VERSION" > runtime-report/source.txt
+          "$llvm/aarch64-linux-android28-clang" -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
+            -Wl,-z,max-page-size=16384 tung-player/engine-windows/src/main/cpp/glibc_launcher.c \
+            -o libtung_glibc_launcher.so
+          "$llvm/llvm-readelf" -hlWd libtung_glibc_launcher.so > runtime-report/launcher-elf.txt
+          grep -F 'AArch64' runtime-report/launcher-elf.txt
+          grep -F 'Requesting program interpreter: /system/bin/linker64' runtime-report/launcher-elf.txt
+          "$cmake/cmake" -S winlator-app/app/src/main/cpp/winlator -B x11-native -G Ninja \
+            "-DCMAKE_MAKE_PROGRAM=$cmake/ninja" "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON 2>&1 | tee runtime-report/x11-configure.txt
+          "$cmake/cmake" --build x11-native --target winlator --parallel 2 2>&1 | tee runtime-report/x11-build.txt
+          "$llvm/llvm-readelf" -hldW x11-native/libwinlator.so > runtime-report/x11-elf.txt
+          "$llvm/llvm-nm" --dynamic --defined-only x11-native/libwinlator.so > runtime-report/x11-exports.txt
+          grep -F 'AArch64' runtime-report/x11-elf.txt
+          grep -F 'Java_com_winlator_xconnector_XConnectorEpoll_nativeAllocate' runtime-report/x11-exports.txt
+          grep -F 'Java_com_winlator_renderer_GPUImage_createHardwareBuffer' runtime-report/x11-exports.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winlator-android-native-build-evidence
+          path: runtime-report/
+          if-no-files-found: warn
+          retention-days: 7

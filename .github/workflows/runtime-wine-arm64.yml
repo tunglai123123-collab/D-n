@@ -2,28 +2,18 @@ name: Wine Windows dialog on Linux ARM64
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/runtime-wine-arm64.yml'
-      - '.github/workflows/runtime-arm64.yml'
-      - 'engine-windows/patches/box64-bionic-*.patch'
-      - 'engine-windows/fixtures/display-smoke-x64.S'
-      - 'engine-windows/fixtures/wine-console-smoke-x64.S'
-      - 'engine-windows/fixtures/glibc-errno-smoke-x64.c'
-      - 'engine-windows/fixtures/x11-socket-smoke-x64.c'
-      - 'engine-windows/fixtures/relay_x11_display.py'
-      - 'engine-windows/tools/package_wine_probe.py'
-      - 'engine-windows/tools/audit_android_wine_libc.py'
-      - 'engine-windows/tools/wine_probe_sbom.py'
-      - 'engine-windows/wine-probe/**'
-      - 'engine-windows/fixtures/click_wine_smoke_dialog.py'
+  workflow_call:
+    inputs:
+      glibc_launcher:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build-android-host:
+    if: ${{ !inputs.glibc_launcher }}
     uses: ./.github/workflows/runtime-arm64.yml
     with:
       host_only: true
@@ -72,6 +62,7 @@ jobs:
 
   wine-x64-on-arm64:
     needs: [build-windows-fixture, build-android-host]
+    if: ${{ !cancelled() && needs.build-windows-fixture.result == 'success' && (inputs.glibc_launcher || needs.build-android-host.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +78,7 @@ jobs:
     env:
       HOST_ARCHITECTURE: ${{ matrix.architecture }}
       HOST_MODE: ${{ matrix.mode }}
+      GLIBC_LAUNCHER: ${{ inputs.glibc_launcher || false }}
       BOX64_REVISION: 2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a
     steps:
       - uses: actions/checkout@v4
@@ -136,6 +128,23 @@ jobs:
           set -euo pipefail
           (cd box64-linux && sha256sum -c box64.sha256)
           readelf -h box64-linux/box64 | grep -F AArch64
+
+      - name: Stage the process launcher and glibc interpreter
+        if: inputs.glibc_launcher && matrix.mode == 'box64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d runtime-native wine-report
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
+            tung-player/engine-windows/src/main/cpp/glibc_launcher.c \
+            -o runtime-native/libtung_glibc_launcher.so
+          install -m 0755 /lib/ld-linux-aarch64.so.1 runtime-native/libtung_glibc_loader.so
+          install -m 0755 box64-linux/box64 runtime-native/libtung_box64_glibc.so
+          for image in runtime-native/*; do
+            readelf -hW "$image" | grep -F AArch64
+          done
+          dpkg-query -W libc6:arm64 > wine-report/launcher-glibc-package.txt
+          sha256sum runtime-native/* > wine-report/launcher-inputs.sha256
 
       - uses: actions/cache/save@v4
         if: matrix.mode == 'box64' && steps.box64-build-cache.outputs.cache-hit != 'true'
@@ -243,7 +252,16 @@ jobs:
           export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNAREC=0 BOX64_NORCFILES=1
           test "$(uname -m)" = "$HOST_ARCHITECTURE"
           host=()
-          if [[ "$HOST_MODE" = box64 ]]; then host=("$PWD/box64-linux/box64"); fi
+          runtime=direct
+          if [[ "$HOST_MODE" = box64 ]]; then
+            host=("$PWD/box64-linux/box64")
+            if [[ "$GLIBC_LAUNCHER" = true ]]; then
+              host=("$PWD/runtime-native/libtung_glibc_launcher.so")
+              export TUNG_GLIBC_LIBRARY_DIR=/usr/lib/aarch64-linux-gnu
+              export TUNG_GLIBC_TRACE=1
+              runtime=explicit-glibc-loader
+            fi
+          fi
           chmod u+x smoke-guest/glibc-errno-smoke-x64
           BOX64_EMULATED_LIBS=liblzma.so.5 BOX64_LOG=0 \
             timeout 25s "${host[@]}" "$PWD/smoke-guest/glibc-errno-smoke-x64" \
@@ -305,6 +323,11 @@ jobs:
           /usr/bin/time -v -o wine-report/wineboot-time.txt \
             timeout 180s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
+          if [[ "$runtime" = explicit-glibc-loader ]]; then
+            markers="$(grep -cFx 'tung-player-glibc-launch' wine-report/wineboot-stderr.txt)"
+            test "$markers" -gt 1
+            printf 'launcher_invocations=%s\n' "$markers" | tee wine-report/wineboot-launcher.txt
+          fi
           timeout 30s "${host[@]}" "$WINESERVER" -w
 
           install -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
@@ -331,8 +354,8 @@ jobs:
             >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
           grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\n' \
-            "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\nlauncher=%s\n' \
+            "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" "$runtime" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -344,7 +367,7 @@ jobs:
 
 
       - name: Prepare Wine and corresponding source archives
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         shell: bash
         run: |
           set -euo pipefail
@@ -380,7 +403,7 @@ jobs:
           sha256sum "$assets/wine-runtime.zip" > wine-report/wine-runtime.sha256
 
       - uses: actions/upload-artifact@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           name: wine-check-corresponding-source
           path: wine-corresponding-source/
@@ -388,13 +411,13 @@ jobs:
           retention-days: 7
 
       - uses: actions/download-artifact@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           name: box64-android-verified-host
           path: verified-box64-host
 
       - name: Audit Ubuntu Wine imports against the Android libc ABI
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         shell: bash
         run: |
           set -euo pipefail
@@ -407,7 +430,7 @@ jobs:
           sed -n '1,8p; /__assert_fail@/p; /__getdelim@/p; /ctype.*_loc@/p; /secure_getenv@/p; /\treview\t/p' wine-check-output/android-libc-audit.tsv
 
       - uses: actions/upload-artifact@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           name: wine-check-android-libc-audit
           path: wine-check-output/android-libc-audit.tsv
@@ -415,23 +438,23 @@ jobs:
           retention-days: 7
 
       - uses: actions/setup-java@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           distribution: temurin
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           gradle-version: '8.9'
 
       - uses: android-actions/setup-android@v3
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           packages: 'platform-tools platforms;android-35 build-tools;34.0.0 build-tools;35.0.0'
 
       - name: Build and verify Wine Check APK
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         shell: bash
         run: |
           set -euo pipefail
@@ -480,7 +503,7 @@ jobs:
             > wine-check-output/wine-runtime.cdx.json
 
       - uses: actions/upload-artifact@v4
-        if: matrix.mode == 'native'
+        if: matrix.mode == 'native' && !inputs.glibc_launcher
         with:
           name: tung-player-wine-check-android
           path: wine-check-output/
