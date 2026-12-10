@@ -2,6 +2,8 @@
 
 ## Đường tích hợp bắt đầu từ Winlator 11.2
 
+Ca đối chứng trên Find N3 dùng APK Winlator phát hành chính thức. Kiểm kê APK đã xác minh checksum và thấy Turnip 26.2.0, Box64 0.4.4, trong khi mã nguồn ghim theo tag đặt các phiên bản mặc định khác. Chỉ dùng phiên bản đọc trên thiết bị để ghi cấu hình có hiệu lực. Khi chọn thành phần cho Tung Player, xác minh mã nguồn tương ứng với từng bản dựng trước khi phân phối. [Ca đối chứng và bằng chứng CI](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+
 Ảnh Wine Check 0.1.4 trên Find N3 xác nhận kết nối X11, ca glibc/x86-64 và trình nạp Wine 9.0. Chương trình Windows thoát mã 134 kèm lỗi thẻ con trỏ của Bionic. Dự án chuyển sang kiến trúc có Box64 chạy cùng glibc và đối chiếu XServer với Winlator 11.2 tại `c2f4ad4534f4637b543a9a3b085e28f50cf6d01c`. [Winlator 11.2](https://github.com/brunodev85/winlator/releases/tag/v11.2.0)
 
 Trình khởi động `glibc_launcher.c` chạy GNU loader bằng danh sách đối số, đặt `--argv0` về đường dẫn trình khởi động để Box64 dùng cùng điểm vào khi tạo wineserver và tiến trình guest. Hai ELF host là file cùng thư mục với launcher. Trên Android, thiết kế đặt ELF thực thi vào vùng native do trình cài APK quản lý. Thư mục tìm thư viện được đặt riêng trong môi trường phiên. CI xác minh luồng tạo tiến trình trên Linux ARM64 và biên dịch launcher với Android NDK. Việc chạy loader trong sandbox của APK `targetSdk 35` còn cần xác minh trên Android.
