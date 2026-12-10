@@ -213,10 +213,12 @@ public final class WineProbeActivity extends Activity {
         Map<String, String> env = builder.environment();
         env.clear();
         Path wineBin = runtime.resolve("usr/lib/wine");
+        Path prefix = session.resolve("prefix");
         env.put("HOME", session.toString());
         env.put("TMPDIR", session.toString());
         env.put("PATH", "/system/bin");
-        env.put("WINEPREFIX", session.resolve("prefix").toString());
+        env.put("WINEPREFIX", prefix.toString());
+        env.put("TUNG_PLAYER_WINE_SERVER_DIR", prefix.resolve(".wineserver").toString());
         env.put("WINEARCH", "win64");
         env.put("WINELOADER", wineBin.resolve("wine64").toString());
         env.put("WINESERVER", wineBin.resolve("wineserver64").toString());

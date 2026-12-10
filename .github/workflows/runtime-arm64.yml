@@ -101,7 +101,7 @@ jobs:
           grep -E ' [Tt] my___libc_start_main$' runtime-report/box64-exports.txt
           grep -E ' T my___errno_location$' runtime-report/box64-exports.txt
           grep -E ' T my___assert_fail$' runtime-report/box64-exports.txt
-          for symbol in my___ctype_b_loc my___ctype_tolower_loc my___ctype_toupper_loc my_secure_getenv; do
+          for symbol in my___ctype_b_loc my___ctype_tolower_loc my___ctype_toupper_loc my_secure_getenv my_chdir my_mkdir; do
             grep -E " T $symbol\$" runtime-report/box64-exports.txt
           done
           "$readelf" --dyn-syms --wide "$binary" > runtime-report/box64-dynamic-symbols.txt

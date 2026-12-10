@@ -114,7 +114,7 @@ jobs:
           path: |
             box64-linux/box64
             box64-linux/box64.sha256
-          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-release-dynarec-v1
+          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-ipc-${{ hashFiles('tung-player/engine-windows/patches/box64-bionic-wineserver-path.patch') }}
 
       - name: Build the ARM64 Box64 host
         if: matrix.mode == 'box64' && steps.box64-build-cache.outputs.cache-hit != 'true'
@@ -123,6 +123,9 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = aarch64
           test "$(git -C upstream-box64 rev-parse HEAD)" = "$BOX64_REVISION"
+          mapping="$PWD/tung-player/engine-windows/patches/box64-bionic-wineserver-path.patch"
+          git -C upstream-box64 apply --check "$mapping"
+          git -C upstream-box64 apply "$mapping"
           cmake -S upstream-box64 -B box64-linux -DCMAKE_BUILD_TYPE=Release \
             -DARM64=ON -DARM_DYNAREC=ON -DNOLOADADDR=ON \
             -DANDROID=OFF -DTERMUX=OFF -DWINLATOR_GLIBC=OFF -DBOX32=OFF
@@ -143,7 +146,7 @@ jobs:
           path: |
             box64-linux/box64
             box64-linux/box64.sha256
-          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-release-dynarec-v1
+          key: wine-smoke-ubuntu-24.04-arm64-box64-${{ env.BOX64_REVISION }}-ipc-${{ hashFiles('tung-player/engine-windows/patches/box64-bionic-wineserver-path.patch') }}
 
       - name: Stage official Ubuntu Wine packages without installing them
         shell: bash
@@ -243,7 +246,12 @@ jobs:
           export BOX64_NOBANNER=1 BOX64_LOG=1 BOX64_DYNAREC=0 BOX64_NORCFILES=1
           test "$(uname -m)" = "$HOST_ARCHITECTURE"
           host=()
-          if [[ "$HOST_MODE" = box64 ]]; then host=("$PWD/box64-linux/box64"); fi
+          ipc=linux-default
+          if [[ "$HOST_MODE" = box64 ]]; then
+            host=("$PWD/box64-linux/box64")
+            export TUNG_PLAYER_WINE_SERVER_DIR="$WINEPREFIX/.wineserver"
+            ipc=private-prefix
+          fi
           chmod u+x smoke-guest/glibc-errno-smoke-x64
           BOX64_EMULATED_LIBS=liblzma.so.5 BOX64_LOG=0 \
             timeout 25s "${host[@]}" "$PWD/smoke-guest/glibc-errno-smoke-x64" \
@@ -306,6 +314,14 @@ jobs:
             timeout 180s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
+          if [[ "$HOST_MODE" = box64 ]]; then
+            shopt -s nullglob
+            server_dirs=("$TUNG_PLAYER_WINE_SERVER_DIR"/server-*)
+            test "${#server_dirs[@]}" -eq 1
+            test -f "${server_dirs[0]}/lock"
+            test "$(stat -c %a "${server_dirs[0]}")" = 700
+            echo 'Wine IPC lock verified under the private prefix with mode 0700'
+          fi
 
           install -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
           for image in ntdll.dll kernelbase.dll kernel32.dll user32.dll; do
@@ -331,8 +347,8 @@ jobs:
             >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
           grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\n' \
-            "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\nwine-ipc=%s\n' \
+            "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" "$ipc" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
