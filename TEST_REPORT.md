@@ -18,6 +18,10 @@ Mẫu kết quả một dòng
 
 **Lượt C, phiên bản DXVK:** ghi phiên bản hiện tại. Trong cùng hộp **DXVK Configuration**, đổi riêng **Version** giữa `2.4.1` và `1.10.3`. Cả hai có trong APK Winlator 11.2 đã kiểm kê. Giữ `30 FPS`, driver Turnip, Box64, độ phân giải và màn hình vật lý. Mở lại cùng cảnh và ghi `hết`, `giảm`, `vẫn nhấp nháy` hoặc `game không mở`. Nếu config thay thế không chạy, khôi phục phiên bản ban đầu. Lượt này kiểm tra ảnh hưởng của phiên bản DXVK trên cấu hình đang dùng.
 
+**Kết quả lượt C:** người dùng báo vẫn nhấp nháy sau khi được hướng dẫn đổi phiên bản DXVK. Chưa có xác nhận phiên bản cụ thể đã kích hoạt và mức độ nhấp nháy ở cùng cảnh.
+
+**Lượt D, trình điều khiển Vulkan:** trong **Containers → Edit → Graphics Driver**, đổi **Vulkan** từ `Turnip` sang `Vortek`. Mở lại **DXVK Configuration** và kiểm tra phiên bản DXVK vẫn chọn đúng giá trị của lượt C, không để mặc định tự chọn. Giữ `30 FPS`, Box64 và độ phân giải như lượt C. Mở cùng cảnh. Nếu vẫn nhấp nháy, dùng đoạn ghi màn hình ngắn của cảnh lỗi để phân biệt cả khung chớp hoặc đen với vùng hình ảnh hay vật thể chớp. [Các lựa chọn Vulkan trong Winlator](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/container/GraphicsDrivers.java#L29-L43)
+
 CI ngày 10/12/2026 xác minh SHA-256 của APK chính thức và thấy các asset mang tên Turnip 26.2.0, Box64 0.4.4, DXVK 2.4.1 và DXVK 1.10.3. Mã nguồn được ghim theo tag đặt mặc định Turnip 26.1.0 và Box64 0.4.0. Vì vậy bản ghi đối chứng dùng phiên bản trên thiết bị. Báo cáo CI chỉ kiểm tra danh mục nội dung đóng gói. [Danh mục APK](https://github.com/tunglai123123-collab/D-n/actions/runs/48459882372/artifacts/16360232678) · [Phiên bản trong mã nguồn](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/core/DefaultVersion.java)
 
 ## Kiểm tra giai đoạn 1

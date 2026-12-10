@@ -1,6 +1,6 @@
 # Trạng thái Tung Player
 
-**Mốc đang chờ:** CIRCLEMATE vẫn nhấp nháy khi đặt giới hạn DXVK 30 FPS. Lượt tiếp theo so sánh hai phiên bản DXVK kèm Winlator 11.2 trên cùng cảnh. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+**Mốc đang chờ:** người dùng báo CIRCLEMATE vẫn nhấp nháy ở 30 FPS và sau lượt đổi phiên bản DXVK. Lượt tiếp theo giữ cấu hình DXVK và đổi riêng trình điều khiển Vulkan. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
 
 | Mốc | Kết quả |
 | --- | --- |
