@@ -1,0 +1,136 @@
+--- a/app/src/main/java/com/winlator/xserver/extensions/PresentExtension.java
++++ b/app/src/main/java/com/winlator/xserver/extensions/PresentExtension.java
+@@ -4,6 +4,7 @@
+ 
+ import android.util.SparseArray;
+ 
++import com.winlator.renderer.GLRenderer;
+ import com.winlator.renderer.GPUImage;
+ import com.winlator.renderer.Texture;
+ import com.winlator.xconnector.XInputStream;
+@@ -110,7 +111,8 @@
+         inputStream.skip(8);
+         short xOff = inputStream.readShort();
+         short yOff = inputStream.readShort();
+-        inputStream.skip(8);
++        inputStream.skip(4);
++        int waitFence = inputStream.readInt();
+         int idleFence = inputStream.readInt();
+         inputStream.skip(client.getRemainingRequestLength());
+ 
+@@ -125,9 +127,16 @@
+         synchronized (content.renderLock) {
+             if (pixmap != null) {
+                 content.copyArea((short)0, (short)0, xOff, yOff, pixmap.drawable.width, pixmap.drawable.height, pixmap.drawable);
+-                sendIdleNotify(window, pixmap, serial, idleFence);
+             }
+             else content.forceUpdate();
++
++            GLRenderer renderer = xServer.getRenderer();
++            if (renderer != null) {
++                boolean fullCopy = pixmap != null && xOff == 0 && yOff == 0
++                    && content.width == pixmap.drawable.width && content.height == pixmap.drawable.height;
++                renderer.tracePresentCopy(content, serial, waitFence, idleFence, fullCopy);
++            }
++            if (pixmap != null) sendIdleNotify(window, pixmap, serial, idleFence);
+             sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, 0, 0);
+         }
+     }
+--- a/app/src/main/java/com/winlator/renderer/GLRenderer.java
++++ b/app/src/main/java/com/winlator/renderer/GLRenderer.java
+@@ -1,10 +1,12 @@
+ package com.winlator.renderer;
+ 
+ import android.content.Context;
++import android.content.pm.ApplicationInfo;
+ import android.graphics.Bitmap;
+ import android.graphics.BitmapFactory;
+ import android.opengl.GLES20;
+ import android.opengl.GLSurfaceView;
++import android.util.Log;
+ 
+ import androidx.core.graphics.ColorUtils;
+ 
+@@ -59,6 +61,10 @@
+     private int cursorForeColor = 0x000000;
+     private boolean screenOffsetYRelativeToCursor = false;
+     private float magnifierZoom = 1.0f;
++    private static final String PRESENT_TRACE_TAG = "TungPresent";
++    private final PresentFrameTrace presentTrace;
++    private ByteBuffer presentPixel;
++    private int[] presentViewport;
+     protected short surfaceWidth;
+     protected short surfaceHeight;
+     public final EffectComposer effectComposer = new EffectComposer(this);
+@@ -66,6 +72,10 @@
+     public GLRenderer(XServerView xServerView, XServer xServer) {
+         this.xServerView = xServerView;
+         this.xServer = xServer;
++        boolean debuggable = (xServerView.getContext().getApplicationInfo().flags
++            & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
++        presentTrace = debuggable && Log.isLoggable(PRESENT_TRACE_TAG, Log.VERBOSE)
++            ? new PresentFrameTrace() : null;
+         rootCursorDrawable = createRootCursorDrawable();
+ 
+         quadVertices.put(new float[]{
+@@ -207,6 +217,52 @@
+             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, quadVertices.count());
+             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+         }
++    }
++
++    public void tracePresentCopy(Drawable drawable, int serial, int waitFence, int idleFence, boolean fullCopy) {
++        if (presentTrace == null) return;
++        presentTrace.recordCopy(drawable, serial, waitFence, idleFence, fullCopy, drawable.getData(),
++            drawable.width, drawable.height, presentStride(drawable), System.nanoTime());
++    }
++
++    private static int presentStride(Drawable drawable) {
++        Texture texture = drawable.getTexture();
++        return texture instanceof GPUImage ? ((GPUImage)texture).getStride() : drawable.width;
++    }
++
++    private void traceDraw(Drawable drawable, Texture texture) {
++        long drawAt = System.nanoTime();
++        PresentFrameTrace.Sample sample = presentTrace.takeForDraw(drawable, drawable.getData(),
++            drawable.width, drawable.height, presentStride(drawable), drawAt);
++        if (sample == null || !texture.isAllocated()) return;
++
++        float u = (sample.x + 0.5f) / drawable.width;
++        float v = (sample.y + 0.5f) / drawable.height;
++        float[] point = XForm.transformPoint(tmpXForm1, u, texture.isFlipY() ? 1.0f - v : v);
++        if (presentViewport == null) presentViewport = new int[4];
++        GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, presentViewport, 0);
++        if (presentViewport[0] != 0) return;
++        GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, presentViewport, 0);
++        long pixel = PresentFrameTrace.framebufferPixel(point[0], point[1],
++            xServer.screenInfo.width, xServer.screenInfo.height,
++            presentViewport[0], presentViewport[1], presentViewport[2], presentViewport[3],
++            surfaceWidth, surfaceHeight);
++        if (pixel < 0) return;
++
++        if (presentPixel == null) presentPixel = ByteBuffer.allocateDirect(4);
++        int column = (int)(pixel >>> 32);
++        int row = (int)pixel;
++        GLES20.glReadPixels(column, row, 1, 1, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, presentPixel);
++        int error = GLES20.glGetError();
++        if (error != GLES20.GL_NO_ERROR) {
++            Log.v(PRESENT_TRACE_TAG, "readback_error=" + error + " serial=" + Integer.toUnsignedString(sample.serial));
++            return;
++        }
++        int rgb = PresentFrameTrace.rgb(presentPixel.get(0), presentPixel.get(1), presentPixel.get(2));
++        Log.v(PRESENT_TRACE_TAG, "serial=" + Integer.toUnsignedString(sample.serial)
++            + " wait_fence=" + sample.hasWaitFence + " idle_fence=" + sample.hasIdleFence
++            + " copy_rgb=" + Integer.toHexString(sample.rgb) + " draw_rgb=" + Integer.toHexString(rgb)
++            + " copy_to_draw_us=" + (drawAt - sample.sampledAt) / 1000);
+     }
+ 
+     private void renderWindowDrawable(Drawable drawable, int x, int y, boolean transparent, FullscreenTransformation fullscreenTransformation) {
+@@ -228,6 +284,7 @@
+             windowMaterial.setUniformBool(windowMaterial.uniforms.flipY, texture.isFlipY());
+ 
+             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, quadVertices.count());
++            if (presentTrace != null && !transparent) traceDraw(drawable, texture);
+             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+         }
+     }

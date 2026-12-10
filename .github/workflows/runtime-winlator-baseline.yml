@@ -11,8 +11,11 @@ on:
       - 'engine-windows/fixtures/*.S'
       - 'engine-windows/fixtures/*.c'
       - 'engine-windows/fixtures/*.py'
+      - 'engine-windows/fixtures/PresentFrameTraceTest.java'
+      - 'engine-windows/diagnostics/winlator/**'
       - 'engine-windows/src/main/cpp/**'
       - 'engine-windows/patches/winlator-11.2-android-x11.patch'
+      - 'engine-windows/patches/winlator-11.2-present-trace.patch'
       - 'engine-windows/tools/audit_rootfs.py'
 
 permissions:
@@ -48,6 +51,8 @@ jobs:
           path: winlator-app
           sparse-checkout: |
             app/src/main/cpp/winlator
+            app/src/main/java/com/winlator/renderer
+            app/src/main/java/com/winlator/xserver/extensions
 
       - name: Exercise the native X11 listener over a local socket
         shell: bash
@@ -62,6 +67,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Check the upstream trace hooks and run the frame correlation tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$PWD/tung-player/engine-windows"
+          test "$(git -C winlator-app rev-parse HEAD)" = "$WINLATOR_APP_REVISION"
+          patch="$engine/patches/winlator-11.2-present-trace.patch"
+          git -C winlator-app apply --check "$patch"
+          git -C winlator-app apply "$patch"
+          java_dir=winlator-app/app/src/main/java/com/winlator/renderer
+          install -m 0644 "$engine/diagnostics/winlator/PresentFrameTrace.java" "$java_dir/"
+          mkdir -p trace-classes
+          javac --release 8 -Xlint:all -Werror -d trace-classes \
+            "$java_dir/PresentFrameTrace.java" "$engine/fixtures/PresentFrameTraceTest.java"
+          java -cp trace-classes com.winlator.renderer.PresentFrameTraceTest | tee runtime-report/present-frame-trace.txt
+          sha256sum "$patch" "$java_dir/PresentFrameTrace.java" > runtime-report/present-frame-sources.sha256
 
       - uses: android-actions/setup-android@v3
         with:

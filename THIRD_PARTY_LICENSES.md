@@ -10,4 +10,6 @@ SBOM mô tả các đầu vào runtime của APK debug. Một số DEB cung cấ
 
 ## Baseline Winlator 11.2
 
+`winlator-11.2-present-trace.patch` sửa `GLRenderer` và `PresentExtension` từ cùng commit Winlator đã ghim, với điều kiện LGPL 2.1 của cây upstream. Mã trợ giúp `PresentFrameTrace.java` nằm trong kho Tung Player và được ghép cùng bản vá khi dựng backend chẩn đoán. [Mã và bản vá](WINDOWS_RUNTIME.md#điều-tra-nhấp-nháy-ở-đường-xuất-hình)
+
 CI dựng JNI từ `app/src/main/cpp/winlator` của `brunodev85/winlator-app` tại `c2f4ad4534f4637b543a9a3b085e28f50cf6d01c`, cùng `winlator-11.2-android-x11.patch` và `tung_x11_socket.h`. Kho nguồn kèm LGPL 2.1. Bản phân phối backend cần giữ giấy phép, thông báo bản quyền, nguồn của phần đã sửa và điều kiện liên kết tương ứng. Hai archive Winlator dùng để kiểm kê; danh mục release chưa đủ để gắn từng binary với nguồn và thông báo giấy phép tương ứng. [Giấy phép Winlator 11.2](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/LICENSE) · [Danh mục archive](https://github.com/tunglai123123-collab/D-n/actions/runs/48453525875/artifacts/16358635619)

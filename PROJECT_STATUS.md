@@ -1,6 +1,6 @@
 # Trạng thái Tung Player
 
-**Mốc đang làm:** điều tra nhấp nháy CIRCLEMATE ở đường X11 Present và Surface sau khi thử giới hạn FPS và phiên bản DXVK. Ca Present trên Xvfb xác lập hành vi tham chiếu. Cần đo khung hình tại XServer và Surface để khoanh vùng lỗi trên Android. [Thiết kế kiểm tra](WINDOWS_RUNTIME.md#điều-tra-nhấp-nháy-ở-đường-xuất-hình)
+**Mốc đang làm:** bổ sung điểm lấy mẫu theo mã X11 Present vào bản tích hợp Winlator đã ghim. Ca Present trên Xvfb đã đạt. Cần chạy bản tích hợp đồ họa và đối chiếu mẫu trên Find N3 trước khi chọn cách sửa. [Thiết kế kiểm tra](WINDOWS_RUNTIME.md#điều-tra-nhấp-nháy-ở-đường-xuất-hình)
 
 | Mốc | Kết quả |
 | --- | --- |
