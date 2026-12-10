@@ -1,0 +1,38 @@
+name: Ubuntu Wine IPC evidence
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/wine-ipc-evidence.yml']
+permissions:
+  contents: read
+jobs:
+  inspect-wine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read the signed Wine packages' client and server builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$PWD/ipc-apt"
+          install -d "$base/lists/partial" "$base/cache/archives/partial" "$base/debs" evidence
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' > "$base/sources.list"
+          : > "$base/status"
+          options=(-o "Dir::Etc::sourcelist=$base/sources.list" -o Dir::Etc::sourceparts=-
+                   -o "Dir::State::status=$base/status" -o "Dir::State::lists=$base/lists"
+                   -o "Dir::Cache=$base/cache" -o APT::Architecture=amd64 -o Acquire::Languages=none)
+          apt-get "${options[@]}" update
+          (cd "$base/debs" && apt-get "${options[@]}" download libwine:amd64 wine64:amd64)
+          for package in "$base"/debs/*.deb; do dpkg-deb -x "$package" "$base/root"; done
+          ntdll="$base/root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so"
+          server="$base/root/usr/lib/wine/wineserver64"
+          for elf in "$ntdll" "$server"; do
+            strings -atx "$elf" > "evidence/$(basename "$elf").strings.txt"
+            awk '/wineserver|server-|\/tmp|[Xx][Dd][Gg]|wine-/ {print}' "evidence/$(basename "$elf").strings.txt"
+          done
+          sha256sum "$ntdll" "$server" > evidence/ELF-SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wine-ipc-elf-report
+          path: evidence/
+          retention-days: 7
