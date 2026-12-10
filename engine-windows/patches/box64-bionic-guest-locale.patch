@@ -1,0 +1,139 @@
+--- a/src/wrapped/wrappedlibc.c
++++ b/src/wrapped/wrappedlibc.c
+@@ -64,6 +64,10 @@
+ #include <sys/wait.h>
+ #include <error.h>
+ #include <sched.h>
++#ifdef ANDROID
++#include <pthread.h>
++#include <sys/auxv.h>
++#endif
+ #undef LOG_INFO
+ #undef LOG_DEBUG
+ 
+@@ -3455,8 +3459,57 @@
+ #endif
+ 
+ #ifdef ANDROID
++// glibc accepts unsigned char, EOF and historical negative signed-char indexes.
++static uint16_t guest_ctype_class[384];
++static int32_t guest_ctype_lower[384];
++static int32_t guest_ctype_upper[384];
++static const uint16_t* guest_ctype_b = guest_ctype_class + 128;
++EXPORT const int32_t* my___ctype_tolower = guest_ctype_lower + 128;
++EXPORT const int32_t* my___ctype_toupper = guest_ctype_upper + 128;
++static pthread_once_t guest_ctype_once = PTHREAD_ONCE_INIT;
++
++static void init_guest_ctype(void)
++{
++    for (int i = -128; i < 256; ++i) {
++        const int c = (i < -1) ? (unsigned char)i : i;
++        // glibc stores classification masks in network byte order.
++        const uint16_t flags = ((!!isupper(c)) << 0)
++            | ((!!islower(c)) << 1) | ((!!isalpha(c)) << 2)
++            | ((!!isdigit(c)) << 3) | ((!!isxdigit(c)) << 4)
++            | ((!!isspace(c)) << 5) | ((!!isprint(c)) << 6)
++            | ((!!isgraph(c)) << 7) | ((!!isblank(c)) << 8)
++            | ((!!iscntrl(c)) << 9) | ((!!ispunct(c)) << 10)
++            | ((!!isalnum(c)) << 11);
++        guest_ctype_class[i + 128] = htons(flags);
++        guest_ctype_lower[i + 128] = tolower(c);
++        guest_ctype_upper[i + 128] = toupper(c);
++    }
++}
++
+ void ctSetup()
+ {
++    pthread_once(&guest_ctype_once, init_guest_ctype);
++}
++
++EXPORT const uint16_t** my___ctype_b_loc(x64emu_t* emu)
++{
++    (void)emu;
++    ctSetup();
++    return &guest_ctype_b;
++}
++
++EXPORT const int32_t** my___ctype_tolower_loc(x64emu_t* emu)
++{
++    (void)emu;
++    ctSetup();
++    return &my___ctype_tolower;
++}
++
++EXPORT const int32_t** my___ctype_toupper_loc(x64emu_t* emu)
++{
++    (void)emu;
++    ctSetup();
++    return &my___ctype_toupper;
+ }
+ #else
+ EXPORT const unsigned short int *my___ctype_b;
+@@ -4963,10 +5016,27 @@
+ 
+ EXPORT char* secure_getenv(const char* name)
+ {
+-    // ignoring the "secure" part for now
+-    //TODO: better handling of user and process ID
++#ifdef ANDROID
++    // Treat an unknown security state the same as a secure execution.
++    const int saved_errno = errno;
++    errno = 0;
++    const unsigned long secure = getauxval(AT_SECURE);
++    const int auxv_error = errno;
++    errno = saved_errno;
++    if (secure || auxv_error || getuid() != geteuid() || getgid() != getegid()) {
++        return NULL;
++    }
++#endif
+     return getenv(name);
+ }
++
++#ifdef ANDROID
++EXPORT char* my_secure_getenv(x64emu_t* emu, const char* name)
++{
++    (void)emu;
++    return secure_getenv(name);
++}
++#endif
+ 
+ #ifdef STATICBUILD
+ #include "libtools/static_libc.h"
+--- a/src/wrapped/wrappedlibc_private.h
++++ b/src/wrapped/wrappedlibc_private.h
+@@ -196,13 +196,19 @@
+ #else
+ DATA(__ctype_b, 8)
+ #endif
++#ifdef ANDROID
++GOM(__ctype_b_loc, pFEv)
++GOM(__ctype_tolower_loc, pFEv)
++GOM(__ctype_toupper_loc, pFEv)
++#else
+ GO(__ctype_b_loc, pFv)
++GO(__ctype_tolower_loc, pFv)
++GO(__ctype_toupper_loc, pFv)
++#endif
+ GO(__ctype_get_mb_cur_max, LFv)
+ //GO(__ctype_init, 
+ DATAM(__ctype_tolower, 8)
+-GO(__ctype_tolower_loc, pFv)
+ DATAM(__ctype_toupper, 8)
+-GO(__ctype_toupper_loc, pFv)
+ //DATAB(__curbrk, 
+ GO(cuserid, pFp)
+ GOM(__cxa_atexit, iFEppp)
+@@ -1768,8 +1774,13 @@
+ GOW(sched_setscheduler, iFiip)
+ GO(__sched_yield, iFv)
+ GOW(sched_yield, iFv)
++#ifdef ANDROID
++GOWM(secure_getenv, pFEp)
++GO2(__secure_getenv, pFEp, my_secure_getenv)
++#else
+ GO2(__secure_getenv, pFp, getenv)   // not always present
+ GOW(secure_getenv, pFp)
++#endif
+ GO(seed48, pFp)
+ GOW(seed48_r, iFpp)
+ GO(seekdir, vFpl)

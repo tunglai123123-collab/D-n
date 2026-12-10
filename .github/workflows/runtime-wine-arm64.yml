@@ -57,6 +57,10 @@ jobs:
           for symbol in __errno_location __assert_fail __getdelim; do
             grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]2[.]5" glibc-fixture-relocs.txt
           done
+          for symbol in __ctype_b_loc __ctype_tolower_loc __ctype_toupper_loc; do
+            grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]3[[:space:]]" glibc-fixture-relocs.txt
+          done
+          grep -E 'R_X86_64_JUMP_SLOT.*secure_getenv@GLIBC_2[.]17' glibc-fixture-relocs.txt
           (cd smoke-guest && sha256sum display-smoke-x64.exe console-smoke-x64.exe glibc-errno-smoke-x64 x11-socket-smoke-x64 > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
@@ -400,7 +404,7 @@ jobs:
             wine-root/usr/lib/wine/wine64 "$wine_libs/wine/x86_64-unix/ntdll.so" \
             "$wine_libs/libunwind.so.8" "$wine_libs/liblzma.so.5" wine-root/usr/lib/wine/wineserver64 \
             > wine-check-output/android-libc-audit.tsv
-          sed -n '1,8p; /__assert_fail@/p; /__getdelim@/p; /\treview\t/p' wine-check-output/android-libc-audit.tsv
+          sed -n '1,8p; /__assert_fail@/p; /__getdelim@/p; /ctype.*_loc@/p; /secure_getenv@/p; /\treview\t/p' wine-check-output/android-libc-audit.tsv
 
       - uses: actions/upload-artifact@v4
         if: matrix.mode == 'native'

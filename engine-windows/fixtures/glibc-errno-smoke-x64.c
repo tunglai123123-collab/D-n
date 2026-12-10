@@ -1,6 +1,7 @@
 /* Checks the glibc libc bindings and the Linux library chain needed by Wine. */
 #define _GNU_SOURCE
 #include <assert.h>
+#include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
@@ -43,6 +44,32 @@ static int check_getdelim(void)
     return valid;
 }
 
+static int check_ctype(void)
+{
+    const unsigned short *classes = *__ctype_b_loc();
+    const int *lower = *__ctype_tolower_loc();
+    const int *upper = *__ctype_toupper_loc();
+    if (!classes || !lower || !upper) return 0;
+    return classes['A'] == (_ISupper | _ISalpha | _ISxdigit | _ISprint | _ISgraph | _ISalnum)
+        && classes['z'] == (_ISlower | _ISalpha | _ISprint | _ISgraph | _ISalnum)
+        && classes['9'] == (_ISdigit | _ISxdigit | _ISprint | _ISgraph | _ISalnum)
+        && classes[' '] == (_ISspace | _ISprint | _ISblank)
+        && classes['\n'] == (_ISspace | _IScntrl)
+        && classes['!'] == (_ISprint | _ISgraph | _ISpunct)
+        && classes[-128] == 0 && classes[EOF] == 0 && classes[255] == 0
+        && lower['A'] == 'a' && upper['z'] == 'Z'
+        && lower[-128] == 128 && upper[255] == 255 && lower[EOF] == EOF && upper[EOF] == EOF;
+}
+
+static int check_secure_env(void)
+{
+    const char *name = "TUNG_PLAYER_ABI_FIXTURE";
+    if (setenv(name, "present", 1) != 0) return 0;
+    const char *value = secure_getenv(name);
+    int valid = value && strcmp(value, "present") == 0;
+    return unsetenv(name) == 0 && secure_getenv(name) == NULL && valid;
+}
+
 int main(int argc, char **argv)
 {
     /* Force the versioned PLT binding. Only the CI control invokes this mode. */
@@ -52,6 +79,10 @@ int main(int argc, char **argv)
     if (!check_getdelim()) {
         fputs("glibc __getdelim failed to return the delimiter, byte count, or terminated buffer\n", stderr);
         return 6;
+    }
+    if (!check_ctype() || !check_secure_env()) {
+        fputs("glibc ctype or secure_getenv check failed\n", stderr);
+        return 7;
     }
 
     struct ThreadCheck check = {0, 0};
