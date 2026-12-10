@@ -6,7 +6,8 @@
 | Box64 trên OPPO Find N3 | Mẫu ELF Linux x86-64 đã chạy. |
 | Wine Check 0.1.1 trên Find N3 | Trình nạp Wine đã tiến qua lỗi entrypoint cũ và dừng khi phân giải `__errno_location` trong `libunwind.so.8`. Mẫu Windows chưa bắt đầu. |
 | Wine Check 0.1.2 | Bản vá Bionic nối `__errno_location` vào TLS của luồng hiện tại. CI đạt unit test, lint, build debug và kiểm tra ELF, chữ ký, mã gói, ABI, checksum. Cần kết quả trên Find N3. |
-| Wine Check 0.1.3 | App kiểm tra handshake X11 với guest Box64 qua socket Unix abstract, giới hạn cùng UID. CI đạt unit test, lint, build debug và kiểm tra chữ ký, ABI, quyền cùng checksum. Cần kết quả trên Find N3. |
+| Wine Check 0.1.3 trên Find N3 | Đạt handshake X11, `errno` theo luồng, `liblzma` và `libunwind`. Trình nạp thoát mã 1 tại hai relocation của `ntdll.so`. Mẫu Windows chưa bắt đầu. |
+| Wine Check 0.1.4 | Box64 ánh xạ `__assert_fail` và `__getdelim` từ guest sang Bionic, bổ sung bảng `ctype` và `secure_getenv`. APK ký debug và đạt ca Win64 trên Linux ARM64. Cần kết quả trên Find N3. |
 | Win64 mẫu trên Linux ARM64 | Đã chạy console và cửa sổ có pixel, nhận Enter qua Wine Ubuntu Noble và Box64 interpreter. X11 đi qua socket abstract. Kiểm tra `wineserver -w` đạt. |
 | Tung Player chơi được CIRCLEMATE | Chưa xác minh. Còn mốc Wine console trên Android, XServer/Surface/input, sau đó mới đo DXVK/Turnip và gập/mở màn hình. |
 
@@ -14,4 +15,4 @@ Thay đổi mã tập trung ở `engine-windows/patches`, `engine-windows/fixtur
 
 Wine Check chỉ mở fixture đi kèm APK. Trước khi nhận EXE của người dùng, cần xác minh guest chỉ truy cập vùng staging của phiên, quyền SAF cần thiết và prefix riêng. Cần kiểm tra mapping ổ đĩa mặc định của Wine, quyền của tiến trình guest và khả năng kết thúc wineserver khi đóng phiên.
 
-[Tải Wine Check 0.1.3, checksum và SBOM runtime](https://github.com/tunglai123123-collab/D-n/actions/runs/48442463903/artifacts/16353386645).
+[Tải Wine Check 0.1.4, checksum, bảng ABI và SBOM runtime](https://github.com/tunglai123123-collab/D-n/actions/runs/48446485597/artifacts/16355656061).

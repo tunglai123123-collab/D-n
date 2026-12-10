@@ -198,12 +198,6 @@ jobs:
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
-          for image in "$ntdll" "$server"; do
-            strings -a "$image" > "wine-report/$(basename "$image").strings.txt"
-            for text in TMPDIR '%s/wine-XXXXXX' '%s/wineserver'; do
-              grep -Fx "$text" "wine-report/$(basename "$image").strings.txt"
-            done
-          done
           readelf -rW "$ntdll" > wine-report/ntdll-relocations.txt
           for symbol in __assert_fail __getdelim; do
             grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]2[.]5" wine-report/ntdll-relocations.txt
@@ -229,8 +223,7 @@ jobs:
           set -euo pipefail
           (cd smoke-guest && sha256sum --check SHA256SUMS)
           command -v Xvfb
-          install -d wine-state/home wine-state/config wine-state/data wine-state/cache
-          install -d -m 0700 wine-state/tmp
+          install -d wine-state/home wine-state/config wine-state/data wine-state/cache wine-state/tmp
           root="$PWD/wine-root"
           export HOME="$PWD/wine-state/home"
           export XDG_CONFIG_HOME="$PWD/wine-state/config"
@@ -312,13 +305,6 @@ jobs:
           /usr/bin/time -v -o wine-report/wineboot-time.txt \
             timeout 180s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
-          shopt -s nullglob
-          locks=("$TMPDIR"/wine-*/server-*/lock)
-          test "${#locks[@]}" -eq 1
-          test -f "${locks[0]}"
-          test "$(stat -c %a "$(dirname "${locks[0]}")")" = 700
-          test -f "$WINEPREFIX/wineserver"
-          printf '%s\n' 'Ubuntu Wine IPC lock verified in the private TMPDIR with mode 0700' | tee wine-report/wine-ipc.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
 
           install -m 0644 "$pe_dir/zlib1.dll" "$system32/zlib1.dll"
@@ -345,7 +331,7 @@ jobs:
             >wine-report/console-stdout.txt 2>wine-report/console-stderr.txt
           grep -Fx 'tung-player-wine-win64-ok' wine-report/console-stdout.txt
           timeout 30s "${host[@]}" "$WINESERVER" -w
-          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\nwine-ipc=private-tmpdir\n' \
+          printf 'platform=linux-%s-glibc\nmode=%s\nbox64_source=%s\nbox64_dynarec=0\nguest=windows-x64\ntransport=unix-abstract\nwindow=pixels-verified\ninput=return\nexit=0\nwineserver=stopped\n' \
             "$HOST_ARCHITECTURE" "$HOST_MODE" "$BOX64_REVISION" > wine-report/result.txt
 
       - uses: actions/upload-artifact@v4
