@@ -1,3 +1,30 @@
+--- a/app/src/main/cpp/winlator/include/file_utils.h
++++ b/app/src/main/cpp/winlator/include/file_utils.h
+@@ -1,8 +1,11 @@
+ #ifndef WINLATOR_FILE_UTILS_H
+ #define WINLATOR_FILE_UTILS_H
+ 
++#include <limits.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <stdbool.h>
++#include <string.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+ #include <dirent.h>
+--- a/app/src/main/cpp/winlator/include/string_utils.h
++++ b/app/src/main/cpp/winlator/include/string_utils.h
+@@ -3,6 +3,10 @@
+ 
+ #include <ctype.h>
+ #include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wchar.h>
+ 
+ #include "arrays.h"
+ 
 --- a/app/src/main/cpp/winlator/include/time_utils.h
 +++ b/app/src/main/cpp/winlator/include/time_utils.h
 @@ -1,7 +1,9 @@
