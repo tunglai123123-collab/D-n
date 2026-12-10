@@ -1,5 +1,13 @@
 # Tung Player · Giai đoạn 2
 
+## Điều tra nhấp nháy ở đường xuất hình
+
+Hướng kiểm tra từ 10/12/2026 dùng hai điểm đo cho cùng một khung hình. Điểm thứ nhất nằm ở pixmap X11 sau khi bên sản xuất hoàn tất. Điểm thứ hai nằm ở đích render Android trước khi đưa khung hình vào Surface. Ghi số thứ tự khung, thời gian và giá trị của vài điểm màu mẫu. Dùng cảnh thử tự viết có mẫu màu dự đoán được. Nếu ảnh tiền Surface đã sai, điều tra việc sao chép và đồng bộ vùng nhớ. Nếu ảnh tiền Surface đúng, kiểm tra vòng đời Surface và thời điểm trình bày. Chỉ đọc lại pixel khi chẩn đoán để phép đo ít tác động đến nhịp khung hình.
+
+Trong nguồn Winlator đã ghim, `PresentExtension.presentPixmap` bỏ qua trường `wait-fence` giữa trường CRTC và `idle-fence`. Mã sao chép pixmap rồi báo `IdleNotify` từ cùng lời gọi. `GLRenderer.onDrawFrame` chạy riêng khi Android vẽ. Đây là điểm cần xác minh khi có luồng thực tế của CIRCLEMATE. Chưa có bằng chứng game gửi `wait-fence` khác 0 hoặc lỗi bắt đầu ở XServer. [PresentExtension](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/xserver/extensions/PresentExtension.java#L105-L132) · [GLRenderer](https://github.com/brunodev85/winlator-app/blob/c2f4ad4534f4637b543a9a3b085e28f50cf6d01c/app/src/main/java/com/winlator/renderer/GLRenderer.java#L98-L120)
+
+Ca tham chiếu trên Xvfb đặt một pixmap xanh sau hàng rào chưa kích hoạt. Nó đòi vùng hiển thị vẫn đỏ và pixmap chưa được báo rảnh trước khi kích hoạt. Sau khi kích hoạt, nó đòi vùng hiển thị chuyển xanh và hàng rào rảnh được báo. Ca dùng X11 Present COPY và không cần DLL, game, DXVK hay driver mới. Khi sửa backend Android, dùng cùng kỳ vọng cho nhánh Present có hàng rào. Hàng đợi chờ phải trả quyền điều khiển socket cho các yêu cầu kích hoạt, và dọn yêu cầu khi cửa sổ hoặc phiên biến mất. Kiểm tra nhánh không dùng `wait-fence` riêng bằng luồng thực tế. [Ca tham chiếu](engine-windows/fixtures/present_wait_fence.py)
+
 ## Đường tích hợp bắt đầu từ Winlator 11.2
 
 Ca đối chứng trên Find N3 dùng APK Winlator phát hành chính thức. Kiểm kê APK đã xác minh checksum và thấy Turnip 26.2.0, Box64 0.4.4, trong khi mã nguồn ghim theo tag đặt các phiên bản mặc định khác. Chỉ dùng phiên bản đọc trên thiết bị để ghi cấu hình có hiệu lực. Khi chọn thành phần cho Tung Player, xác minh mã nguồn tương ứng với từng bản dựng trước khi phân phối. [Ca đối chứng và bằng chứng CI](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)

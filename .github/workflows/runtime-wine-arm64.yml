@@ -302,6 +302,11 @@ jobs:
           done
           display_number="$(cat wine-state/display-number)"
           [[ "$display_number" =~ ^[0-9]+$ ]]
+          if [[ "$GLIBC_LAUNCHER" = true && "$HOST_MODE" = native ]]; then
+            DISPLAY=":$display_number" PYTHONDONTWRITEBYTECODE=1 timeout 12s \
+              python3 tung-player/engine-windows/fixtures/present_wait_fence.py \
+              2>&1 | tee wine-report/x11-present-fence.txt
+          fi
           python3 tung-player/engine-windows/fixtures/relay_x11_display.py "$display_number" \
             >wine-state/guest-display-number 2>wine-report/x11-relay.txt &
           relay_pid=$!

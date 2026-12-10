@@ -1,6 +1,6 @@
 # Trạng thái Tung Player
 
-**Mốc đang chờ:** người dùng báo CIRCLEMATE vẫn nhấp nháy ở 30 FPS và sau lượt đổi phiên bản DXVK. Lượt tiếp theo giữ cấu hình DXVK và đổi riêng trình điều khiển Vulkan. [Ca đối chứng](TEST_REPORT.md#ca-đối-chứng-circlemate-trên-find-n3)
+**Mốc đang làm:** điều tra nhấp nháy CIRCLEMATE ở đường X11 Present và Surface sau khi thử giới hạn FPS và phiên bản DXVK. Ca Present trên Xvfb xác lập hành vi tham chiếu. Cần đo khung hình tại XServer và Surface để khoanh vùng lỗi trên Android. [Thiết kế kiểm tra](WINDOWS_RUNTIME.md#điều-tra-nhấp-nháy-ở-đường-xuất-hình)
 
 | Mốc | Kết quả |
 | --- | --- |
