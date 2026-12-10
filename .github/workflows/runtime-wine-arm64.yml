@@ -201,6 +201,9 @@ jobs:
           ntdll=wine-root/usr/lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so
           test -f "$ntdll"
           readelf -dW "$ntdll" | tee wine-report/ntdll-needed.txt
+          for image in "$ntdll" "$server"; do
+            strings "$image" | awk '/\.wine-%|\.wineserver|XDG_RUNTIME_DIR|WINESERVERDIR/ {print}'
+          done | tee wine-report/wine-ipc-strings.txt
           readelf -rW "$ntdll" > wine-report/ntdll-relocations.txt
           for symbol in __assert_fail __getdelim; do
             grep -E "R_X86_64_JUMP_SLOT.*$symbol@GLIBC_2[.]2[.]5" wine-report/ntdll-relocations.txt
@@ -313,6 +316,13 @@ jobs:
           /usr/bin/time -v -o wine-report/wineboot-time.txt \
             timeout 180s "${host[@]}" "$WINELOADER" wineboot.exe --init \
             >wine-report/wineboot-stdout.txt 2>wine-report/wineboot-stderr.txt
+          if [[ "$HOST_MODE" = box64 ]]; then
+            if [[ -d "$TUNG_PLAYER_WINE_SERVER_DIR" ]]; then
+              find "$TUNG_PLAYER_WINE_SERVER_DIR" -maxdepth 2 -printf '%P %m %y\n' | tee wine-report/wine-ipc-tree.txt
+            else
+              echo 'Wine boot did not create the configured IPC directory' | tee wine-report/wine-ipc-tree.txt
+            fi
+          fi
           timeout 30s "${host[@]}" "$WINESERVER" -w
           if [[ "$HOST_MODE" = box64 ]]; then
             shopt -s nullglob
